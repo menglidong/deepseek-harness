@@ -7,7 +7,13 @@
   },
   "references": [
     {
+      "path": "../../util/text-search"
+    },
+    {
       "path": "../../util/package-manifest"
+    },
+    {
+      "path": "../../util/official-bundles"
     },
     {
       "path": "../../../vendor/cordis"
@@ -34,6 +40,15 @@
       "path": "../ui-primitives"
     },
     {
+      "path": "../ui-conversation/tsconfig.client.json"
+    },
+    {
+      "path": "../ui-input-trigger"
+    },
+    {
+      "path": "../modules"
+    },
+    {
       "path": "../ui-renderer"
     },
     {
@@ -47,6 +62,9 @@
     },
     {
       "path": "../ui-settings/tsconfig.client.json"
+    },
+    {
+      "path": "../product-analytics/tsconfig.client.json"
     }
   ],
   "include": [

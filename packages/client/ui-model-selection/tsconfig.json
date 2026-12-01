@@ -9,6 +9,12 @@
   ],
   "references": [
     {
+      "path": "../../core/agent"
+    },
+    {
+      "path": "../../util/text-search"
+    },
+    {
       "path": "../../api/remotes/tsconfig.client.json"
     },
     {
@@ -36,6 +42,9 @@
       "path": "../ui-renderer"
     },
     {
+      "path": "../ui-responsive"
+    },
+    {
       "path": "../ui-session"
     },
     {
@@ -52,6 +61,12 @@
     },
     {
       "path": "../../util/values"
+    },
+    {
+      "path": "../product-analytics/tsconfig.client.json"
+    },
+    {
+      "path": "../../subagent/subagent"
     }
   ]
 }

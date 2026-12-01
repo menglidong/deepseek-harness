@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { assembleContextFor } from '@deepseek-ai/dsh-agent'
-import { entryListProblem, livePresetMounts } from '../src/index.ts'
+import AgentRegistry, { assembleContextFor } from '@deepseek-ai/dsh-agent'
+import { entryListProblem } from '../src/index.ts'
 import { currentKey, harness, declare, contribution, agentOn, liveRegistries, plugin } from './harness.ts'
 import { omitsGeneratedPage } from '../../../settings/settings/tests/live-config.ts'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import AgentPresets from '../src/index.ts'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
+import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const contexts: Context[] = []
 afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.dispose() })
@@ -18,18 +20,21 @@ describe('declarative preset revisions', () => {
     const ctx = await setup()
     await declare(ctx, contribution('standard'))
     await declare(ctx, contribution('minimal'))
-    expect(livePresetMounts(ctx.fiber)).toHaveLength(2)
+    expect(ctx.agentPresets.inspectCompositions()).toHaveLength(2)
     const first = await agentOn(ctx, 'first')
     const second = await agentOn(ctx, 'second', 'minimal')
     const third = await agentOn(ctx, 'third')
-    expect(ctx.tools.schemas(first).map(row => row.name)).toEqual(['standard'])
-    expect(ctx.tools.schemas(second).map(row => row.name)).toEqual(['minimal'])
-    expect(ctx.tools.schemas(third).map(row => row.name)).toEqual(['standard'])
-    expect(ctx.tools.schemas()).toEqual([])
+    expect(ctx.agentPresets.inspectCompositions(ctx)).toEqual([])
+    expect(ctx.agentPresets.inspectCompositions(first.ctx).map(row => row.id)).toEqual(['standard'])
+    expect(ctx.agentPresets.inspectCompositions(second.ctx).map(row => row.id)).toEqual(['minimal'])
+    expect(ctx.tools.getAll(first).map(row => row.name)).toEqual(['standard'])
+    expect(ctx.tools.getAll(second).map(row => row.name)).toEqual(['minimal'])
+    expect(ctx.tools.getAll(third).map(row => row.name)).toEqual(['standard'])
+    expect(ctx.tools.getAll()).toEqual([])
     const prompt = await ctx.systemPrompt.assemble(assembleContextFor(first))
     expect(prompt.sections.map(row => row.name)).toContain('preset:standard')
     expect(prompt.sections.map(row => row.name)).not.toContain('preset:minimal')
-    expect(livePresetMounts(ctx.fiber)).toHaveLength(2)
+    expect(ctx.agentPresets.inspectCompositions()).toHaveLength(2)
   })
 
   it('retains a replaced revision for existing scopes and their children, then releases it', async () => {
@@ -41,15 +46,15 @@ describe('declarative preset revisions', () => {
     await old.dispose()
     await declare(ctx, { ...contribution('replacement'), id: 'standard' })
     expect(await currentKey(ctx)).not.toBe(oldKey)
-    expect(livePresetMounts(ctx.fiber)).toHaveLength(2)
+    expect(ctx.agentPresets.inspectCompositions()).toHaveLength(2)
     const child = createScope(ctx, {})
     expect(ctx.agentPresets.composeFrom(child.ctx, agent.ctx)).toBe('standard')
     await agent.dispose()
-    expect(livePresetMounts(ctx.fiber)).toHaveLength(2)
+    expect(ctx.agentPresets.inspectCompositions()).toHaveLength(2)
     await child.dispose()
-    expect(livePresetMounts(ctx.fiber)).toHaveLength(1)
+    expect(ctx.agentPresets.inspectCompositions()).toHaveLength(1)
     const fresh = await agentOn(ctx, 'fresh')
-    expect(ctx.tools.schemas(fresh).map(row => row.name)).toEqual(['replacement'])
+    expect(ctx.tools.getAll(fresh).map(row => row.name)).toEqual(['replacement'])
   })
 
   it('removes definitions without revoking live bindings', async () => {
@@ -62,7 +67,7 @@ describe('declarative preset revisions', () => {
     await expect(ctx.agentPresets.resolve()).rejects.toThrow('Unknown agent preset')
     expect(ctx.agentPresets.composedPreset(agent.ctx)).toBe('standard')
     await agent.dispose()
-    expect(livePresetMounts(ctx.fiber)).toEqual([])
+    expect(ctx.agentPresets.inspectCompositions()).toEqual([])
   })
 
   it('reports a failed definition while allowing healthy definitions and the host to start', async () => {
@@ -74,7 +79,6 @@ describe('declarative preset revisions', () => {
     await expect(ctx.agentPresets.mount(scope.ctx, 'broken')).rejects.toThrow()
     expect(await ctx.agentPresets.mount(scope.ctx)).toEqual({ id: 'standard' })
     const roster = await ctx.agentPresets.remoteExportList()
-    expect(roster.modeSelectionEnabled).toBe(true)
     expect(roster.presets.find(row => row.id === 'standard')?.isDefault).toBe(true)
   })
 
@@ -106,7 +110,7 @@ describe('declarative preset revisions', () => {
     await declare(ctx, contribution('minimal'))
     const agent = await agentOn(ctx, 'selection')
     expect(await ctx.agentPresets.select(agent, 'minimal')).toBe('minimal')
-    expect(ctx.sessionProjections.stateOf(agent.session, 'agentPreset')).toBe('minimal')
+    expect(ctx.sessionProjections.checkpoint(agent.session).agentPreset?.val).toBe('minimal')
     agent.session.append('turn/start', { turn: 1 })
     await expect(ctx.agentPresets.select(agent, 'standard')).rejects.toThrow('already started')
   })
@@ -149,10 +153,10 @@ it('retains a retired revision for an in-flight cold read', async () => {
   const definition = await declare(ctx, contribution('standard'))
   const lease = await ctx.agentPresets.acquireScope()
   await definition.dispose()
-  expect(livePresetMounts(ctx.fiber)).toHaveLength(1)
+  expect(ctx.agentPresets.inspectCompositions()).toHaveLength(1)
   await lease[Symbol.asyncDispose]()
   await lease[Symbol.asyncDispose]()
-  expect(livePresetMounts(ctx.fiber)).toEqual([])
+  expect(ctx.agentPresets.inspectCompositions()).toEqual([])
 })
 
 it.each([['throws', 'refused'], ['global-service', 'require isolate realms']])('contains a %s plugin activation failure', async (name, reason) => {
@@ -161,7 +165,7 @@ it.each([['throws', 'refused'], ['global-service', 'require isolate realms']])('
   await declare(ctx, { id: 'invalid', plugins: [{ name: plugin(name), config: { message: 'refused', service: 'fixtureService' } }] })
   expect((await ctx.agentPresets.resolve('invalid')).broken).toContain(reason)
   expect(ctx.get('fixtureService')).toBeUndefined()
-  expect(livePresetMounts(ctx.fiber)).toEqual([])
+  expect(ctx.agentPresets.inspectCompositions()).toEqual([])
 })
 
 it('keeps a row waiting for an absent service mounted, reports it, and refuses bindings', async () => {
@@ -169,7 +173,7 @@ it('keeps a row waiting for an absent service mounted, reports it, and refuses b
   const { plugin } = await import('./harness.ts')
   await declare(ctx, { id: 'invalid', plugins: [{ name: plugin('needs-missing') }] })
   expect((await ctx.agentPresets.resolve('invalid')).broken).toContain('waiting for serviceThatDoesNotExist')
-  expect(livePresetMounts(ctx.fiber)).toHaveLength(1)
+  expect(ctx.agentPresets.inspectCompositions()).toHaveLength(1)
   await expect(ctx.agentPresets.mount(createScope(ctx, {}).ctx, 'invalid')).rejects.toThrow('waiting for serviceThatDoesNotExist')
   expect((await ctx.agentPresets.list())[0]!.broken).toContain('waiting for serviceThatDoesNotExist')
 })
@@ -189,7 +193,7 @@ it('waits for a Host provider still activating instead of recording the preset a
   const hostUpdate = ctx.loader.root.update([{ id: 'slow', name: 'cordis:slowProvider' }])
   await started
   await declare(ctx, { id: 'late', plugins: [{ name: plugin('needs-missing') }] })
-  expect(livePresetMounts(ctx.fiber)).toHaveLength(1)
+  expect(ctx.agentPresets.inspectCompositions()).toHaveLength(1)
   const acquiring = ctx.agentPresets.acquireScope('late')
   const outcome = await Promise.race([
     acquiring.then(() => 'settled', () => 'settled'),
@@ -217,23 +221,53 @@ it('allows an isolated service and resolves it through the Agent composition', a
   expect(ctx.agentPresets.serviceFor({ ctx: scope.ctx }, 'loader')).toBeUndefined()
 })
 
-it('keeps policy preferences while hiding and restoring the chooser', async () => {
+it('resolves the saved default over the deployment default, and drops a removed override', async () => {
   const ctx = await harness({ live: true })
   contexts.push(ctx)
   const live = liveRegistries.get(ctx)!
-  await live.update({ selectedDefault: 'minimal', modeSelectionEnabled: true })
-  expect(ctx.agentPresets.defaultId).toBe('minimal')
-  await live.update({ modeSelectionEnabled: false })
-  expect(ctx.agentPresets.defaultId).toBe('standard')
-  await live.update({ modeSelectionEnabled: true })
+  await live.update({ selectedDefault: 'minimal' })
   expect(ctx.agentPresets.defaultId).toBe('minimal')
   await live.replace({ default: 'standard' })
   expect(ctx.agentPresets.defaultId).toBe('standard')
 })
 
+it('ignores a retired modeSelectionEnabled field in the user patch', async () => {
+  const ctx = await harness({ live: true })
+  contexts.push(ctx)
+  const live = liveRegistries.get(ctx)!
+  await declare(ctx, contribution('minimal'))
+  // A patch written before Developer tools became the only gate still carries
+  // this key; the Loader's declared fields simply do not include it.
+  await live.update({ selectedDefault: 'minimal', modeSelectionEnabled: false })
+  expect(ctx.agentPresets.defaultId).toBe('minimal')
+  expect((await ctx.agentPresets.remoteExportList()).presets.find(row => row.id === 'minimal')?.isDefault).toBe(true)
+  // Neither read nor rewritten: the raw entry keeps the key it was loaded with.
+  expect(live.entry.options.config).toMatchObject({ selectedDefault: 'minimal', modeSelectionEnabled: false })
+})
+
+it('mounts without a default and fails only a caller that names no preset', async () => {
+  const ctx = new Context()
+  contexts.push(ctx)
+  await ctx.plugin(Loader)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(AgentRegistry)
+  await ctx.plugin(AgentPresets, {})
+
+  expect(ctx.agentPresets.defaultId).toBeUndefined()
+  expect(await ctx.agentPresets.list()).toEqual([])
+  const session = ctx.sessions.create(brandString<SessionId>('no-default'), { meta: { agentPreset: 'recorded' } })
+  expect(ctx.agentPresets.presetForSession(session)).toBe('recorded')
+  for (const request of [() => ctx.agentPresets.resolve(), () => ctx.agentPresets.acquireScope()]) {
+    await expect(request()).rejects.toMatchObject({ code: 'agent-preset/no-default', details: { available: [] } })
+  }
+  await expect(ctx.agentPresets.resolve('named')).rejects.toMatchObject({ code: 'agent-preset/not-found' })
+})
+
 it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(async (ctx) => {
   await ctx.plugin(Loader)
   await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(AgentRegistry)
   return ctx.plugin(AgentPresets, { default: 'standard' })
 }))
 
@@ -251,7 +285,7 @@ it('refuses an unscoped binding and a second child join without leaking referenc
   await definition.dispose()
   await child.dispose()
   await parent.dispose()
-  expect(livePresetMounts(ctx.fiber)).toHaveLength(0)
+  expect(ctx.agentPresets.inspectCompositions()).toHaveLength(0)
   await expect(ctx.agentPresets.acquireScope()).rejects.toThrow('Unknown')
 })
 
@@ -264,7 +298,7 @@ it('serializes competing blank-session selections and recovers after a failed se
     ctx.agentPresets.select(agent, 'absent'), ctx.agentPresets.select(agent, 'minimal'), ctx.agentPresets.select(agent, 'standard'),
   ])
   expect(results.map(row => row.status)).toEqual(['rejected', 'fulfilled', 'fulfilled'])
-  expect(ctx.sessionProjections.stateOf(agent.session, 'agentPreset')).toBe('standard')
+  expect(ctx.sessionProjections.checkpoint(agent.session).agentPreset?.val).toBe('standard')
 })
 
 it('retains a newly acquired generation when a previous activation is replaced', async () => {
@@ -281,9 +315,52 @@ it('retains a newly acquired generation when a previous activation is replaced',
   const dispose = await pending
   const lease = await leasePromise
   await dispose()
-  expect(livePresetMounts(ctx.fiber)).toHaveLength(1)
+  expect(ctx.agentPresets.inspectCompositions()).toHaveLength(1)
   await lease[Symbol.asyncDispose]()
-  expect(livePresetMounts(ctx.fiber)).toHaveLength(0)
+  expect(ctx.agentPresets.inspectCompositions()).toHaveLength(0)
+})
+
+it('keeps a blank Session that already runs the current revision of the selected preset without logging', async () => {
+  const ctx = await setup()
+  await declare(ctx, contribution('standard'))
+  await declare(ctx, contribution('minimal'))
+  const agent = await agentOn(ctx, 'repeated')
+  expect(await ctx.agentPresets.select(agent, 'minimal')).toBe('minimal')
+  let notified = 0
+  ctx.on('tools/change', () => { notified++ })
+
+  expect(await ctx.agentPresets.select(agent, 'minimal')).toBe('minimal')
+
+  expect(agent.session.snapshotEvents().filter(event => event.type === 'agent-preset/selected')).toHaveLength(1)
+  expect(notified).toBe(0)
+})
+
+it('logs the default preset a blank Session runs once it is selected without a recorded preset', async () => {
+  const ctx = await setup()
+  await declare(ctx, contribution('standard'))
+  const agent = await agentOn(ctx, 'unrecorded')
+  expect(ctx.agentPresets.presetForSession(agent.session)).toBeNull()
+
+  expect(await ctx.agentPresets.select(agent, 'standard')).toBe('standard')
+
+  expect(ctx.agentPresets.presetForSession(agent.session)).toBe('standard')
+})
+
+it('recomposes and logs a repeated selection once the preset definition was replaced', async () => {
+  const ctx = await setup()
+  await declare(ctx, contribution('standard'))
+  const replaced = await declare(ctx, contribution('minimal'))
+  const agent = await agentOn(ctx, 'redefined')
+  await ctx.agentPresets.select(agent, 'minimal')
+  await replaced.dispose()
+  await declare(ctx, contribution('minimal'))
+  let notified = 0
+  ctx.on('tools/change', () => { notified++ })
+
+  expect(await ctx.agentPresets.select(agent, 'minimal')).toBe('minimal')
+
+  expect(agent.session.snapshotEvents().filter(event => event.type === 'agent-preset/selected')).toHaveLength(2)
+  expect(notified).toBeGreaterThan(0)
 })
 
 it('does not lose the durable selection when a tools observer rejects notification', async () => {
@@ -293,7 +370,7 @@ it('does not lose the durable selection when a tools observer rejects notificati
   const agent = await agentOn(ctx, 'observer')
   ctx.on('tools/change', () => { throw new Error('observer refused') })
   expect(await ctx.agentPresets.select(agent, 'minimal')).toBe('minimal')
-  expect(ctx.sessionProjections.stateOf(agent.session, 'agentPreset')).toBe('minimal')
+  expect(ctx.sessionProjections.checkpoint(agent.session).agentPreset?.val).toBe('minimal')
 })
 
 it('inventories failed conditional entries without executing their expressions again', async () => {

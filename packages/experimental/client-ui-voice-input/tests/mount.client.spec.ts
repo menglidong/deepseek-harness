@@ -24,15 +24,18 @@ vi.mock('../src/client/readiness.ts', () => ({ observeReadiness: () => ({
 
 /** Narrow the erased registry payload before exercising its registered actions. */
 function assertVoiceActions(value: Record<string, unknown>): asserts value is Record<string, unknown> & VoiceInputInjected {
+  assert(typeof value.openSettings === 'function')
   assert(typeof value.createRecording === 'function')
+  assert(typeof value.selectMicrophone === 'function')
   assert(typeof value.configure === 'function')
   assert(typeof value.prepare === 'function')
   assert(typeof value.cancelPreparation === 'function')
   assert(typeof value.transcribe === 'function')
+  assert(typeof value.signIn === 'function')
   assert(typeof value.hooks === 'object' && value.hooks !== null)
 }
 
-async function fixture(fail = false) {
+async function fixture(fail = false, navigation = true) {
   const ctx = new Context(), unmount = vi.fn(async () => {})
   class Remote extends Service {
     constructor() { super(ctx, 'remote') }
@@ -42,6 +45,8 @@ async function fixture(fail = false) {
     }
   }
   new Remote()
+  const openBundle = vi.fn()
+  if (navigation) ctx.provide('pluginNavigation', { openBundle })
   const configure = vi.fn(async () => ({ ok: true, value: {} }))
   const prepare = vi.fn(async () => ({ ok: true, value: {} }))
   const cancelPreparation = vi.fn(async () => ({ ok: true, value: {} }))
@@ -56,8 +61,52 @@ async function fixture(fail = false) {
   } } as never,
   () => null)
   if (fail) vi.spyOn(ctx.slots, 'inject').mockImplementationOnce(() => { throw new Error('slot failed') })
-  return { ctx, unmount, configure, prepare, cancelPreparation, transcribe }
+  return { ctx, unmount, openBundle, configure, prepare, cancelPreparation, transcribe }
 }
+
+it('starts without the Plugins page navigation and follows its presence', async () => {
+  hostApply()
+  const b = await fixture(false, false)
+  try {
+    await b.ctx.plugin({ inject: [...inject], apply: ctx => mountVoiceInput(ctx, REMOTE) })
+    const entry = b.ctx.slots.entries('conversation.input.activity').find(item => item.component === VoiceInput)
+    const actions = entry!.inject!()
+    assertVoiceActions(actions)
+    expect(actions.hooks.pluginNavigation.getSnapshot()).toBe(false)
+    expect(() => { actions.openSettings() }).not.toThrow()
+    const navigation = b.ctx.plugin({ apply: (ctx: Context) => { ctx.provide('pluginNavigation', { openBundle: b.openBundle } as never) } })
+    await navigation
+    await vi.waitFor(() => { expect(actions.hooks.pluginNavigation.getSnapshot()).toBe(true) })
+    actions.openSettings()
+    expect(b.openBundle).toHaveBeenCalledWith('@deepseek-ai/dsh-experimental-voice-input-bundle')
+    await navigation.dispose()
+    expect(actions.hooks.pluginNavigation.getSnapshot()).toBe(false)
+  } finally {
+    await b.ctx.fiber.dispose()
+  }
+})
+
+it('follows the account sign-in entry and opens it only while present', async () => {
+  hostApply()
+  const b = await fixture()
+  try {
+    await b.ctx.plugin({ inject: [...inject], apply: ctx => mountVoiceInput(ctx, REMOTE) })
+    const actions = b.ctx.slots.entries('conversation.input.activity').find(item => item.component === VoiceInput)!.inject!()
+    assertVoiceActions(actions)
+    expect(actions.hooks.accountSignIn.getSnapshot()).toBe(false)
+    expect(() => { actions.signIn() }).not.toThrow()
+    const open = vi.fn()
+    const account = b.ctx.plugin({ apply: (ctx: Context) => { ctx.provide('accountSignIn', { open } as never) } })
+    await account
+    await vi.waitFor(() => { expect(actions.hooks.accountSignIn.getSnapshot()).toBe(true) })
+    actions.signIn()
+    expect(open).toHaveBeenCalledOnce()
+    await account.dispose()
+    expect(actions.hooks.accountSignIn.getSnapshot()).toBe(false)
+  } finally {
+    await b.ctx.fiber.dispose()
+  }
+})
 
 it('withdraws its Remote, localized slot and microphone captures on disposal', async () => {
   hostApply()
@@ -69,6 +118,8 @@ it('withdraws its Remote, localized slot and microphone captures on disposal', a
     expect(entry).toMatchObject({ locale: 'voice-input' })
     const actions = entry!.inject!()
     assertVoiceActions(actions)
+    actions.openSettings()
+    expect(b.openBundle).toHaveBeenCalledWith('@deepseek-ai/dsh-experimental-voice-input-bundle')
     const finished = actions.createRecording()
     assert(finished instanceof Recording)
     await finished.dispose()
@@ -123,9 +174,12 @@ it('joins the same audio closure when cancellation overlaps Client plugin withdr
     const entry = b.ctx.slots.entries('conversation.input.activity').find(item => item.component === VoiceInput)!
     const actions = entry.inject!()
     assertVoiceActions(actions)
+    actions.selectMicrophone({ id: 'usb', label: 'USB microphone' })
+    expect(actions.hooks.microphoneDevice.getSnapshot()).toEqual({ id: 'usb', label: 'USB microphone' })
     const recording = actions.createRecording()
     assert(recording instanceof Recording)
     await recording.start()
+    expect(audio.getUserMedia.mock.calls.at(-1)?.[0].audio).toMatchObject({ deviceId: { exact: 'usb' } })
     cancelled = recording.dispose()
     const originalDispose = recording.dispose.bind(recording), joined = Promise.withResolvers<{ pending: Promise<void> }>()
     vi.spyOn(recording, 'dispose').mockImplementationOnce(() => {

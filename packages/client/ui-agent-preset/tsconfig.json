@@ -9,6 +9,9 @@
   ],
   "references": [
     {
+      "path": "../product-analytics/tsconfig.client.json"
+    },
+    {
       "path": "../locale/tsconfig.client.json"
     },
     {
@@ -27,13 +30,19 @@
       "path": "../ui-primitives"
     },
     {
+      "path": "../ui-plugin-manager/tsconfig.client.json"
+    },
+    {
       "path": "../ui-renderer"
+    },
+    {
+      "path": "../ui-responsive"
     },
     {
       "path": "../ui-session"
     },
     {
-      "path": "../ui-workspace"
+      "path": "../ui-workspace/tsconfig.client.json"
     },
     {
       "path": "../ui-settings/tsconfig.client.json"

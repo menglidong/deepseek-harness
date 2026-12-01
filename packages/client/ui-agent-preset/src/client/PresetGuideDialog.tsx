@@ -1,8 +1,8 @@
 /** Read-only help stays local to Settings and never changes the selected preset. */
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, IconCloseOutlineRegular, IconListPenOutlineRegular, MarkdownText, Modal, SegmentedTabs, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { Button, IconCloseOutlineRegular, IconListPenOutlineRegular, MarkdownText, Modal, SegmentedTabs, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AgentPresetSettingsKey } from './locales.ts'
 import css from './PresetGuideDialog.module.css'
 
@@ -95,11 +95,7 @@ export function PresetGuideDialog({ guide, initialPage, t, onClose }: {
   const content = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
-    const previous = document.activeElement
     content.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus()
-    return () => {
-      if (previous instanceof HTMLElement) previous.focus()
-    }
   }, [])
 
   // This reader sits above Settings. Keep keyboard navigation in the reader,
