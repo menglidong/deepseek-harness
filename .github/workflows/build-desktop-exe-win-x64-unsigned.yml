@@ -27,6 +27,11 @@ env:
   # app-update.yml channel comes from resolveDesktopUpdateChannel(env)
   # (default "stable"), so it must be pinned here (0.1.7 hardcoded nightly).
   DSH_DESKTOP_UPDATE_CHANNEL: 'nightly'
+  # MSVC 14.52 (VS 18 on windows-2025) turns the deprecated
+  # <experimental/coroutine> header -- pulled in by the C++/WinRT headers of
+  # the app-cast helper -- into hard error STL1011. cl.exe honours CL env
+  # options, which reach the helper build through the packaging environment.
+  CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
 
 jobs:
   build:
