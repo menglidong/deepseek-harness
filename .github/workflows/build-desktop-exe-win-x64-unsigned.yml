@@ -22,12 +22,17 @@ concurrency:
 env:
   PRIMARY_NODE_VERSION: '24'
   DSH_TELEMETRY_DISABLED: '1'
+  # The fork's update feed lives on the "nightly" channel: publish-qiniu.mjs
+  # uploads dsh-desk/feeds/win-x64/nightly.yml. Since 0.2.3 the packaged
+  # app-update.yml channel comes from resolveDesktopUpdateChannel(env)
+  # (default "stable"), so it must be pinned here (0.1.7 hardcoded nightly).
+  DSH_DESKTOP_UPDATE_CHANNEL: 'nightly'
 
 jobs:
   build:
     name: unsigned win-x64 NSIS installer
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
         with:
@@ -42,6 +47,16 @@ jobs:
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           package-manager-cache: false
+
+      # 0.3.0 packaging compiles two .NET native helpers during the package
+      # step: packages/computer-use/cua-windows (dotnet publish, net48) and the
+      # CUA animator (dotnet publish). Mirrors upstream windows-package.yml.
+      - uses: actions/setup-dotnet@v5.4.0
+        env:
+          # The limited runner account cannot install under Program Files.
+          DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
+        with:
+          dotnet-version: '10.0.x'
 
       # pwsh (not bash): a bash step puts Git-for-Windows' usr\bin first on PATH,
       # which shadows the native System32 bsdtar with MSYS GNU tar. The release
