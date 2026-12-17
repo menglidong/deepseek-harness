@@ -134,7 +134,14 @@ const subpathOf = (s) => { const n = pkgNameOf(s); return s.slice(n.length).repl
 // Packages intentionally absent: optional native peers of ws (ws falls back
 // to pure JS) and supports-color (debug's require is wrapped in try/catch;
 // absence degrades color detection, never crashes).
-const OPTIONAL_PKGS = new Set(['bufferutil', 'utf-8-validate', 'supports-color'])
+// node-addon-require-builtin (0.3.0): the shell bundle inlines app-boot's
+// profile-resolution/resolver.ts, whose internalModules() lazily requires this
+// addon only for the host runtime's PluginPackages interception. The shell main
+// process calls app-boot's pure profile helpers only and never installs the
+// interception (no Cordis in apps/desktop/src), and the host runtime resolves
+// it from its own runtime tree where it is a production dependency of
+// @deepseek-ai/dsh-app-boot. Absence here cannot crash the shell.
+const OPTIONAL_PKGS = new Set(['bufferutil', 'utf-8-validate', 'supports-color', 'node-addon-require-builtin'])
 const NODE_BUILTINS = new Set(builtinModules)
 
 const libNames = dirList('lib') || []
