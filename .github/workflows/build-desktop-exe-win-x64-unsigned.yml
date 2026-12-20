@@ -77,21 +77,11 @@ jobs:
       # scripts call `tar -tzf/-xOzf <absolute windows path>`, and MSYS tar
       # misparses the drive letter as a remote host ("Cannot connect to D").
       - name: Configure pnpm store path
-        id: pnpm-store
         shell: pwsh
         run: |
           $storeRoot = Join-Path $env:USERPROFILE '.local\share\pnpm\store'
           $env:PNPM_CONFIG_STORE_DIR = $storeRoot
           Add-Content -LiteralPath $env:GITHUB_ENV -Value "PNPM_CONFIG_STORE_DIR=$storeRoot"
-          $storePath = @((& pnpm store path --silent 2>$null) | Where-Object { $_ -ne '' } | Select-Object -Last 1).Trim()
-          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "path=$storePath"
-
-      - uses: actions/cache@v4
-        with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: windows-latest-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            windows-latest-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-
 
       - name: Install (immutable)
         shell: pwsh
