@@ -11,6 +11,15 @@ name: Build desktop exe (win-x64 unsigned)
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_qiniu:
+        description: 'Publish installer + update feed to Qiniu CDN'
+        type: boolean
+        default: true
+      upload_artifact:
+        description: 'Upload unsigned artifacts to GitHub Actions artifact storage'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -38,6 +47,10 @@ jobs:
     name: unsigned win-x64 NSIS installer
     runs-on: windows-2025
     timeout-minutes: 120
+    env:
+      # Keep electron-builder's downloaded NSIS/winCodeSign toolset in the cached
+      # .desktop-build directory instead of the ephemeral runner profile.
+      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/apps/desktop/.desktop-build/electron-builder-cache
     steps:
       - uses: actions/checkout@v6
         with:
@@ -77,7 +90,7 @@ jobs:
           $storePath = @((& pnpm store path --silent 2>$null) | Where-Object { $_ -ne '' } | Select-Object -Last 1).Trim()
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "path=$storePath"
 
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache@v4
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: windows-latest-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
@@ -97,6 +110,21 @@ jobs:
       - name: Build native system (TypeScript)
         shell: pwsh
         run: pnpm --dir native/system run build:ts
+
+      # Hosted runners are fresh every run, so packaging re-downloads Electron,
+      # the primary runtime (Node/pnpm/Python) and 677 runtime pnpm packages
+      # unless these target caches are restored. The desktop build writes them
+      # under apps/desktop/.desktop-build by default (BUILD_PATHS.downloads,
+      # BUILD_PATHS.pnpmStore, and ELECTRON_BUILDER_CACHE below).
+      - uses: actions/cache@v4
+        with:
+          path: |
+            apps/desktop/.desktop-build/downloads
+            apps/desktop/.desktop-build/pnpm-store
+            apps/desktop/.desktop-build/electron-builder-cache
+          key: windows-node-${{ env.PRIMARY_NODE_VERSION }}-desktop-package-${{ hashFiles('pnpm-lock.yaml', 'apps/desktop/package.json', 'scripts/primary-runtime/lock.json') }}
+          restore-keys: |
+            windows-node-${{ env.PRIMARY_NODE_VERSION }}-desktop-package-
 
       # Fail fast (~1 min) if the bundled LibreOffice engine cannot convert on
       # this runner image, before the ~15 min packaging step. The packaged
@@ -170,8 +198,8 @@ jobs:
           Get-Content 'apps/desktop/.env.windows'
 
       - name: Package unsigned Windows installer
+        id: package_unsigned
         shell: pwsh
-        continue-on-error: true
         run: pnpm run package:desktop:win:x64:unsigned
 
       # Temporary diagnostics for the 0.1.7 packaged-smoke LibreOffice failure:
@@ -189,7 +217,7 @@ jobs:
       # then dump the Windows Application log for the worker's crash record
       # (faulting module names a missing/bad DLL immediately).
       - name: Diagnose packaged LibreOffice worker (if package failed)
-        if: failure()
+        if: steps.package_unsigned.outcome == 'failure'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
@@ -265,7 +293,7 @@ jobs:
       # ERR_MODULE_NOT_FOUND — only discoverable on a real machine. This gate catches
       # that failure class at build time, before anything reaches the CDN.
       - name: Verify packaged shell closure (asar imports)
-        if: success()
+        if: steps.package_unsigned.outcome == 'success'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -273,7 +301,15 @@ jobs:
           if (-not (Test-Path (Join-Path $unpacked 'resources\app.asar'))) { throw "app.asar not found under $unpacked" }
           node (Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\scripts\verify-asar-closure.mjs') $unpacked
 
+      - name: Cache qiniu publisher dependency
+        if: success() && inputs.publish_qiniu
+        uses: actions/cache@v4
+        with:
+          path: apps/desktop/.desktop-build/qiniu-publisher/node_modules
+          key: windows-qiniu-publisher-7.15.2
+
       - name: Publish update feed to Qiniu
+        if: success() && inputs.publish_qiniu
         shell: pwsh
         env:
           QINIU_ACCESS_KEY: ${{ secrets.ACCESS_KEY }}
@@ -288,10 +324,12 @@ jobs:
           $cdn = $env:QINIU_CDN_HOST.Trim()
           while ($cdn -match '^[a-zA-Z][a-zA-Z0-9+.-]*://') { $cdn = ($cdn -replace '^[a-zA-Z][a-zA-Z0-9+.-]*://', '').Trim() }
           $env:QINIU_CDN_HOST = $cdn.TrimEnd('/').Trim()
-          $work = Join-Path $env:RUNNER_TEMP 'qiniu-publisher'
+          $work = Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\.desktop-build\qiniu-publisher'
           New-Item -ItemType Directory -Force $work | Out-Null
           Set-Location $work
-          npm install --no-audit --no-fund qiniu@7.15.2
+          if (-not (Test-Path (Join-Path $work 'node_modules\qiniu\package.json'))) {
+            npm install --no-audit --no-fund qiniu@7.15.2
+          }
           node (Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\scripts\publish-qiniu.mjs') `
             (Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\.desktop-build\targets\win-x64\unsigned-artifacts') `
             $work
@@ -304,6 +342,7 @@ jobs:
             Format-Table Name, Length -AutoSize | Out-String -Width 4096
 
       - uses: actions/upload-artifact@v4
+        if: success() && inputs.upload_artifact
         with:
           name: deepseek-harness-windows-x64-unsigned
           path: apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/**/*
