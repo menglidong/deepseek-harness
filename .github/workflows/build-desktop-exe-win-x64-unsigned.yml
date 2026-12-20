@@ -47,10 +47,6 @@ jobs:
     name: unsigned win-x64 NSIS installer
     runs-on: windows-2025
     timeout-minutes: 120
-    env:
-      # Keep electron-builder's downloaded NSIS/winCodeSign toolset in the cached
-      # .desktop-build directory instead of the ephemeral runner profile.
-      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/apps/desktop/.desktop-build/electron-builder-cache
     steps:
       - uses: actions/checkout@v6
         with:
@@ -114,14 +110,16 @@ jobs:
       # Hosted runners are fresh every run, so packaging re-downloads Electron,
       # the primary runtime (Node/pnpm/Python) and 677 runtime pnpm packages
       # unless these target caches are restored. The desktop build writes them
-      # under apps/desktop/.desktop-build by default (BUILD_PATHS.downloads,
-      # BUILD_PATHS.pnpmStore, and ELECTRON_BUILDER_CACHE below).
+      # under apps/desktop/.desktop-build by default (BUILD_PATHS.downloads and
+      # BUILD_PATHS.pnpmStore). ELECTRON_BUILDER_CACHE stays outside the
+      # workspace: its icon-tool.js is CommonJS, and under apps/desktop it
+      # inherits that package.json's "type": "module" and dies on require().
       - uses: actions/cache@v4
         with:
           path: |
             apps/desktop/.desktop-build/downloads
             apps/desktop/.desktop-build/pnpm-store
-            apps/desktop/.desktop-build/electron-builder-cache
+            ${{ runner.temp }}/electron-builder-cache
           key: windows-node-${{ env.PRIMARY_NODE_VERSION }}-desktop-package-${{ hashFiles('pnpm-lock.yaml', 'apps/desktop/package.json', 'scripts/primary-runtime/lock.json') }}
           restore-keys: |
             windows-node-${{ env.PRIMARY_NODE_VERSION }}-desktop-package-
@@ -200,6 +198,8 @@ jobs:
       - name: Package unsigned Windows installer
         id: package_unsigned
         shell: pwsh
+        env:
+          ELECTRON_BUILDER_CACHE: ${{ runner.temp }}/electron-builder-cache
         run: pnpm run package:desktop:win:x64:unsigned
 
       # Temporary diagnostics for the 0.1.7 packaged-smoke LibreOffice failure:
