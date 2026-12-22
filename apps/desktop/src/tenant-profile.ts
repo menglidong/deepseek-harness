@@ -28,6 +28,10 @@ export interface DesktopTenantProfileManifest {
     readonly companyName: string
     readonly appId?: string
     readonly copyright?: string
+    readonly dataDirs?: {
+      readonly dshHomeDirName?: string
+      readonly agentsHomeDirName?: string
+    }
   }
   readonly runtime: {
     readonly origin: string
@@ -164,6 +168,7 @@ function parseBrand(value: unknown): DesktopTenantProfileManifest['brand'] {
   const copyright = optionalString(brand.copyright, 'brand.copyright')
   validateOptionalStringMap(brand.protocol, ['name', 'scheme'], 'brand.protocol')
   validateOptionalStringMap(brand.links, ['website', 'docs', 'feedback'], 'brand.links')
+  let dataDirs: { readonly dshHomeDirName?: string; readonly agentsHomeDirName?: string } | undefined
   if (brand.dataDirs !== undefined) {
     const dirs = record(brand.dataDirs, 'brand.dataDirs')
     onlyKeys(dirs, ['dshHomeDirName', 'agentsHomeDirName'], 'brand.dataDirs')
@@ -177,12 +182,19 @@ function parseBrand(value: unknown): DesktopTenantProfileManifest['brand'] {
     const home = optionalString(dirs.dshHomeDirName, 'brand.dataDirs.dshHomeDirName') ?? ''
     const agents = optionalString(dirs.agentsHomeDirName, 'brand.dataDirs.agentsHomeDirName') ?? ''
     if (home !== '' && home === agents) throw new Error('desktop tenant: brand.dataDirs directories must differ')
+    if (home !== '' || agents !== '') {
+      dataDirs = {
+        ...(home === '' ? {} : { dshHomeDirName: home }),
+        ...(agents === '' ? {} : { agentsHomeDirName: agents }),
+      }
+    }
   }
   return {
     productName,
     companyName,
     ...(appId === undefined ? {} : { appId }),
     ...(copyright === undefined ? {} : { copyright }),
+    ...(dataDirs === undefined ? {} : { dataDirs }),
   }
 }
 
@@ -572,6 +584,22 @@ function materializeOverlay(userDataPath: string, overlayYaml: string): string {
   writeFileSync(temporary, overlayYaml, { encoding: 'utf8', mode: 0o600 })
   renameSync(temporary, target)
   return target
+}
+
+export function applyTenantDataDirEnvironment(
+  profile: LoadedDesktopTenantProfile | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const dataDirs = profile?.manifest.brand.dataDirs
+  if (dataDirs === undefined) return
+  const assignIfUnset = (name: 'DSH_HOME' | 'DSH_AGENTS_HOME', dirName: string | undefined): void => {
+    if (dirName === undefined) return
+    const existing = env[name]
+    if (existing !== undefined && existing.trim() !== '') return
+    env[name] = join(homedir(), dirName)
+  }
+  assignIfUnset('DSH_HOME', dataDirs.dshHomeDirName)
+  assignIfUnset('DSH_AGENTS_HOME', dataDirs.agentsHomeDirName)
 }
 
 /**

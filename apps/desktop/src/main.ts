@@ -68,7 +68,7 @@ import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
-import { loadDesktopTenantProfile } from './tenant-profile.ts'
+import { applyTenantDataDirEnvironment, loadDesktopTenantProfile } from './tenant-profile.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
@@ -417,7 +417,6 @@ async function main(): Promise<void> {
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
   const updateJournal = journalDirectory === undefined ? undefined : new DesktopUpdateJournal(journalDirectory, app.getVersion())
   const resources = runtimeResources()
-  const paths = resolveDesktopPaths()
   const development = !app.isPackaged
   const tenantProfile = loadDesktopTenantProfile({
     env: process.env,
@@ -428,6 +427,8 @@ async function main(): Promise<void> {
     platform: process.platform,
     arch: process.arch,
   })
+  applyTenantDataDirEnvironment(tenantProfile, process.env)
+  const paths = resolveDesktopPaths()
   const primaryRuntime = development
     ? developmentPrimaryRuntime()
     : join(process.resourcesPath, 'runtime', 'primary-runtime')

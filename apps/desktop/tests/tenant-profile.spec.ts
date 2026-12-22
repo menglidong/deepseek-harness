@@ -1,9 +1,10 @@
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  applyTenantDataDirEnvironment,
   defaultTenantProfilePaths,
   loadDesktopTenantProfile,
   parseTenantPublicKeys,
@@ -120,6 +121,33 @@ describe('desktop tenant profile', () => {
     })
     expect(loaded?.profilePath).toBe(join(profileDir, 'acme.json'))
     expect(readFileSync(loaded!.overlayPath, 'utf8')).toContain('- id: llm-deepseek')
+  })
+
+  it('applies tenant data directory names only when DSH paths are unset', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const profileDir = tempDir('dsh-tenant-profile-')
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    writeFileSync(join(profileDir, 'acme.json'), signedBundle(privateKey).bundle)
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    const loaded = loadDesktopTenantProfile({
+      env: { DSH_TENANT_PROFILE: join(profileDir, 'acme.json') },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'win32',
+      arch: 'x64',
+    })
+    expect(loaded?.manifest.brand.dataDirs).toEqual({ dshHomeDirName: '.acme', agentsHomeDirName: '.acme-agents' })
+    const env: NodeJS.ProcessEnv = { DSH_HOME: '  ', DSH_AGENTS_HOME: 'C:\\custom-agents' }
+    applyTenantDataDirEnvironment(loaded, env)
+    expect(env.DSH_HOME).toBe(join(homedir(), '.acme'))
+    expect(env.DSH_AGENTS_HOME).toBe('C:\\custom-agents')
+    const fresh: NodeJS.ProcessEnv = {}
+    applyTenantDataDirEnvironment(loaded, fresh)
+    expect(fresh.DSH_HOME).toBe(join(homedir(), '.acme'))
+    expect(fresh.DSH_AGENTS_HOME).toBe(join(homedir(), '.acme-agents'))
   })
 
   it('uses distribution.feedOrigin for the feed while keeping policy on the runtime origin', () => {
