@@ -1,39 +1,57 @@
 import { createHash } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { classifyKind, publishArtifacts } from '../scripts/dsh-platform-publish.mjs'
+import { classifyKind, publishArtifacts, type PublishedArtifact } from '../scripts/dsh-platform-publish.mjs'
 
-const cleanup = []
+const cleanup: Array<() => void | Promise<void>> = []
 
 afterEach(async () => {
-  while (cleanup.length > 0) await cleanup.pop()()
+  while (cleanup.length > 0) await cleanup.pop()?.()
 })
 
-async function tempArtifacts(files) {
+async function tempArtifacts(files: Record<string, string>): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-platform-publish-'))
   cleanup.push(() => rm(dir, { recursive: true, force: true }))
   for (const [name, content] of Object.entries(files)) await writeFile(join(dir, name), content)
   return dir
 }
 
-function listen(handler) {
+function listen(handler: (request: IncomingMessage, response: ServerResponse) => void | Promise<void>): Promise<string> {
   return new Promise((resolve) => {
     const server = createServer(handler)
     server.listen(0, '127.0.0.1', () => {
       const address = server.address()
-      cleanup.push(() => new Promise(done => server.close(done)))
+      if (address === null || typeof address === 'string') throw new Error('unexpected server address')
+      cleanup.push(() => new Promise<void>(done => server.close(() => done())))
       resolve(`http://127.0.0.1:${address.port}`)
     })
   })
 }
 
-async function readBody(request) {
-  const chunks = []
-  for await (const chunk of request) chunks.push(chunk)
+async function readBody(request: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = []
+  for await (const chunk of request) chunks.push(Buffer.from(chunk as Buffer))
   return Buffer.concat(chunks)
+}
+
+interface TicketItem {
+  kind: string
+  filename: string
+  contentType: string
+  size: number
+}
+
+interface TicketRequest {
+  token: string | string[] | undefined
+  body: { jobId: string; artifacts: TicketItem[] }
+}
+
+interface CommitRequest {
+  token: string | string[] | undefined
+  body: { jobId: string; artifacts: PublishedArtifact[] }
 }
 
 describe('dsh platform publish', () => {
@@ -47,30 +65,29 @@ describe('dsh platform publish', () => {
   })
 
   it('requests tickets, uploads bytes, and commits hashes', async () => {
-    const payloads = {
+    const payloads: Record<string, string> = {
       'deepseek-harness-0.3.0-rc.4-base.1-win-x64-unsigned.exe': 'installer-bytes',
       'deepseek-harness-0.3.0-rc.4-base.1-win-x64-unsigned.exe.blockmap': 'blockmap-bytes',
       'checksums.txt': 'sha256 sums',
       'dsh-build-report.json': '{"jobId":"job-1"}',
     }
     const dir = await tempArtifacts(payloads)
-    const uploaded = new Map()
-    let ticketRequest
-    let commitRequest
+    const uploaded = new Map<string, { body: string; contentType: string | string[] | undefined }>()
+    const captured: { ticket?: TicketRequest; commit?: CommitRequest } = {}
     const ticketStatus = 200
-    const ticketEnvelope = null
+    const ticketEnvelope: unknown = null
 
     const base = await listen(async (request, response) => {
-      const url = new URL(request.url, 'http://127.0.0.1')
+      const url = new URL(request.url ?? '/', 'http://127.0.0.1')
       const body = await readBody(request)
       if (request.method === 'POST' && url.pathname === '/api/dsh/build/uploadTicket') {
-        ticketRequest = { token: request.headers['x-dsh-build-token'], body: JSON.parse(body.toString('utf8')) }
+        captured.ticket = { token: request.headers['x-dsh-build-token'], body: JSON.parse(body.toString('utf8')) as TicketRequest['body'] }
         if (ticketEnvelope !== null) {
           response.writeHead(ticketStatus, { 'Content-Type': 'application/json' })
           response.end(JSON.stringify(ticketEnvelope))
           return
         }
-        const tickets = ticketRequest.body.artifacts.map(item => ({
+        const tickets = captured.ticket.body.artifacts.map((item: TicketItem) => ({
           kind: item.kind,
           filename: item.filename,
           objectKey: `dsh-artifacts/jobs/job-1/win-x64/${item.kind}/${item.filename}`,
@@ -91,9 +108,9 @@ describe('dsh platform publish', () => {
         return
       }
       if (request.method === 'POST' && url.pathname === '/api/dsh/build/artifactCommit') {
-        commitRequest = { token: request.headers['x-dsh-build-token'], body: JSON.parse(body.toString('utf8')) }
+        captured.commit = { token: request.headers['x-dsh-build-token'], body: JSON.parse(body.toString('utf8')) as CommitRequest['body'] }
         response.writeHead(200, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify({ code: 0, msg: '成功', data: commitRequest.body.artifacts }))
+        response.end(JSON.stringify({ code: 0, msg: '成功', data: captured.commit.body.artifacts }))
         return
       }
       response.writeHead(404)
@@ -108,9 +125,12 @@ describe('dsh platform publish', () => {
       log: () => {},
     })
 
+    const ticketRequest = captured.ticket
+    const commitRequest = captured.commit
+    if (ticketRequest === undefined || commitRequest === undefined) throw new Error('missing request capture')
     expect(ticketRequest.token).toBe('job-token')
     expect(ticketRequest.body.jobId).toBe('job-1')
-    expect(ticketRequest.body.artifacts.map(item => item.kind)).toEqual(['checksums', 'installer', 'blockmap', 'report'])
+    expect(ticketRequest.body.artifacts.map((item: TicketItem) => item.kind)).toEqual(['checksums', 'installer', 'blockmap', 'report'])
     expect(uploaded.size).toBe(4)
     expect(uploaded.get('deepseek-harness-0.3.0-rc.4-base.1-win-x64-unsigned.exe')).toEqual({
       body: 'installer-bytes',
@@ -118,7 +138,7 @@ describe('dsh platform publish', () => {
     })
     expect(commitRequest.token).toBe('job-token')
     expect(commitRequest.body.artifacts).toHaveLength(4)
-    const installer = commitRequest.body.artifacts.find(item => item.kind === 'installer')
+    const installer = commitRequest.body.artifacts.find((item: PublishedArtifact) => item.kind === 'installer')
     expect(installer).toMatchObject({
       kind: 'installer',
       filename: 'deepseek-harness-0.3.0-rc.4-base.1-win-x64-unsigned.exe',

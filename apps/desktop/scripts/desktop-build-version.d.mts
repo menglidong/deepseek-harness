@@ -1,13 +1,21 @@
 /** Environment variable that carries the build version through one packaging and upload run. */
 export const DESKTOP_BUILD_VERSION_ENV: 'DSH_DESKTOP_BUILD_VERSION'
 
+/** Opt-in flag for DSH white-label platform build versions. */
+export const DESKTOP_ALLOW_PLATFORM_VERSION_ENV: 'DSH_DESKTOP_ALLOW_PLATFORM_VERSION'
+
 /**
  * Validate a build version against the product version it extends.
  * @param buildVersion - Version this build publishes.
  * @param productVersion - Version the manifests declare.
+ * @param options - Enable DSH white-label platform version suffixes.
  * @returns The version as semver normalizes it, which is what the artifacts will carry.
  */
-export function validateDesktopBuildVersion(buildVersion: string, productVersion: string): string
+export function validateDesktopBuildVersion(
+  buildVersion: string,
+  productVersion: string,
+  options?: { allowPlatformVersion?: boolean },
+): string
 
 /**
  * Resolve the version a build publishes.
