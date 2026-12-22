@@ -10,7 +10,7 @@
 # the native NSIS installer helper in beforeBuild.
 name: Build desktop exe (win-x64 unsigned)
 
-run-name: ${{ inputs.dsh_job_id != '' && format('DSH build {0} ({1} {2})', inputs.dsh_job_id, inputs.job_type, inputs.target) || format('Build desktop exe (win-x64 unsigned) run #{0}', github.run_number) }}
+run-name: ${{ inputs.dsh_job_id != '' && format('DSH build {0} ({1} {2})', inputs.dsh_job_id, inputs.job_type, inputs.target) || format('Build desktop exe (win-x64 unsigned) run {0}', github.run_number) }}
 
 on:
   workflow_dispatch:
