@@ -22,7 +22,7 @@ try {
   if (process.platform === 'darwin' || process.platform === 'linux') {
     const options = process.platform === 'linux'
       ? await linuxCommandOptions(homedir(), process.env.APPIMAGE, process.env.XDG_DATA_HOME, operation)
-      : { destination: '/usr/local/bin/dsh', launcher: join(resources, 'runtime', 'cli', 'bin', 'dsh'),
+      : { destination: '/usr/local/bin/gaia', launcher: join(resources, 'runtime', 'cli', 'bin', 'gaia'),
         linkHelper: join(resources, 'runtime', 'cli', 'link-entry') }
     const state = operation === 'inspect' ? await inspectFileCommand(options)
       : operation === 'install' ? await installFileCommand(options, fingerprint) : await removeFileCommand(options, fingerprint)

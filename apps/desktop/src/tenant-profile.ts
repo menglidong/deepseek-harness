@@ -8,7 +8,7 @@ import { satisfies, valid, validRange } from 'semver'
 import type { DesktopUpdateChannel } from './update-channel.ts'
 
 const REQUIRED_FILES = ['tenant-profile.json', 'tenant.cordis.patch.yml'] as const
-const TENANT_PROFILE_DIR_NAME = 'mldong-dsh'
+const TENANT_PROFILE_DIR_NAME = 'gaia-dsh'
 const KEY_ID_RE = /^[A-Za-z0-9._-]{1,64}$/u
 const PROJECT_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/u
 const FILE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/u

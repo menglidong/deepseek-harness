@@ -14,8 +14,8 @@ async function fixture() {
   onTestFinished(() => rm(home, { recursive: true, force: true }))
   const image = join(home, 'first.AppImage')
   const data = join(home, 'custom data')
-  const link = join(data, 'deepseek-harness', 'launch')
-  await mkdir(join(data, 'deepseek-harness'), { recursive: true })
+  const link = join(data, 'gaia', 'launch')
+  await mkdir(join(data, 'gaia'), { recursive: true })
   await symlink(image, link)
   await writeFile(image, '#!/bin/bash\n[[ $1 == --appimage-mount && ! -v APPIMAGE_EXTRACT_AND_RUN && ! -v TARGET_APPIMAGE && -z $(trap -p TERM) ]] || exit 1\necho "$TEST_MOUNT"\nexec sleep 30\n', { mode: 0o755 })
   const options = await linuxCommandOptions(home, image, data, 'install')
@@ -52,14 +52,14 @@ it.runIf(process.platform === 'linux')('resets SIGTERM for the mount, forwards C
   const { home, image, options, install } = await fixture()
   const bin = join(home, 'resources/runtime/cli/bin')
   await mkdir(bin, { recursive: true })
-  await writeFile(join(bin, 'dsh'), '#!/bin/bash\nprintf "%s\\n" "$PWD" "$@" "$APPIMAGE_EXTRACT_AND_RUN" "$TARGET_APPIMAGE"\nexit 42\n', { mode: 0o755 })
+  await writeFile(join(bin, 'gaia'), '#!/bin/bash\nprintf "%s\\n" "$PWD" "$@" "$APPIMAGE_EXTRACT_AND_RUN" "$TARGET_APPIMAGE"\nexit 42\n', { mode: 0o755 })
   await install()
   const run = () => promisify(execFile)('/usr/bin/env', ['--ignore-signal=TERM', options.destination, 'a b', '$HOME'], {
     cwd: home, env: { TEST_MOUNT: home, APPIMAGE_EXTRACT_AND_RUN: '1', TARGET_APPIMAGE: 'other' },
   })
   await expect(run()).rejects.toMatchObject({ code: 42, stdout: home + '\na b\n$HOME\n1\nother\n', stderr: '' })
   await chmod(image, 0o600)
-  await expect(run()).rejects.toMatchObject({ code: 127, stdout: '', stderr: 'dsh: AppImage unavailable. Launch DeepSeek Harness from its new location or repair the command.\n' })
+  await expect(run()).rejects.toMatchObject({ code: 127, stdout: '', stderr: 'dsh: AppImage unavailable. Launch GAIA from its new location or repair the command.\n' })
 })
 
 it.runIf(process.platform === 'linux').each(['direct', 'alias'])('protects the AppImage at the command path (%s) before and after confirmation', async (mode) => {
@@ -71,7 +71,7 @@ it.runIf(process.platform === 'linux').each(['direct', 'alias'])('protects the A
   const alias = join(home, 'alias')
   await symlink(bin, alias)
   await unlink(link)
-  await symlink(mode === 'direct' ? options.destination : join(alias, 'dsh'), link)
+  await symlink(mode === 'direct' ? options.destination : join(alias, 'gaia'), link)
   await expect(inspectFileCommand(options)).rejects.toMatchObject({ code: 'EIMAGECONFLICT' })
   await expect(installFileCommand(options, before.fingerprint)).rejects.toMatchObject({ code: 'EIMAGECONFLICT' })
   expect(await readFile(link, 'utf8')).toBe('AppImage')
@@ -91,10 +91,10 @@ it.runIf(process.platform === 'linux').each(['missing', 'file', 'directory'])('a
   expect((await removeFileCommand(remove, installed.fingerprint)).managed).toBe(false)
 })
 
-it.runIf(process.platform === 'linux').each(['file', 'broken link'])('installs dsh alongside a user desktop %s', async (kind) => {
+it.runIf(process.platform === 'linux').each(['file', 'broken link'])('installs gaia alongside a user desktop %s', async (kind) => {
   const { home, image, data, link } = await fixture()
   await unlink(link)
-  const entry = join(data, 'applications/deepseek-harness.desktop')
+  const entry = join(data, 'applications/gaia.desktop')
   await mkdir(join(data, 'applications'))
   if (kind === 'file') await writeFile(entry, 'custom')
   else await symlink('missing.desktop', entry)

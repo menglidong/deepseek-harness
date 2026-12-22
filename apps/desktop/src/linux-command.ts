@@ -14,7 +14,7 @@ import { CommandInstallationError, type FileCommandInstallation } from './comman
 export async function linuxCommandOptions(home: string, image: string | undefined, dataHome: string | undefined,
   operation: string): Promise<FileCommandInstallation & { registrationError?: 'ENOENT' | 'EINVAL' }> {
   const data = dataHome && isAbsolute(dataHome) ? dataHome : join(home, '.local', 'share')
-  const launcher = join(data, 'deepseek-harness', 'launch')
+  const launcher = join(data, 'gaia', 'launch')
   let registrationError: 'ENOENT' | 'EINVAL' | undefined
   let target: string | undefined
   if (operation !== 'remove') {
@@ -36,16 +36,16 @@ export async function linuxCommandOptions(home: string, image: string | undefine
   const script = `#!/bin/bash
 image='${launcher.replaceAll("'", "'\\''")}'
 if [[ ! -x "$image" ]]; then
-  echo 'dsh: AppImage unavailable. Launch DeepSeek Harness from its new location or repair the command.' >&2
+  echo 'gaia: AppImage unavailable. Launch GAIA from its new location or repair the command.' >&2
   exit 127
 fi
 set +m
 coproc { exec /usr/bin/env -u APPIMAGE_EXTRACT_AND_RUN -u TARGET_APPIMAGE --default-signal=TERM /usr/bin/setsid /usr/bin/setpriv --pdeathsig TERM -- "$image" --appimage-mount; }
-if ! IFS= read -r -t 10 mount <&"$COPROC" || [[ "$mount" != /* || ! -x "$mount/resources/runtime/cli/bin/dsh" ]]; then
-  echo 'dsh: Cannot mount the AppImage or find its CLI. Check FUSE and util-linux, then repair the command.' >&2
+if ! IFS= read -r -t 10 mount <&"$COPROC" || [[ "$mount" != /* || ! -x "$mount/resources/runtime/cli/bin/gaia" ]]; then
+  echo 'gaia: Cannot mount the AppImage or find its CLI. Check FUSE and util-linux, then repair the command.' >&2
   exit 126
 fi
-exec "$mount/resources/runtime/cli/bin/dsh" "$@"
+exec "$mount/resources/runtime/cli/bin/gaia" "$@"
 `
-  return { destination: join(home, '.local', 'bin', 'dsh'), launcher, script, ...registrationError ? { registrationError } : {} }
+  return { destination: join(home, '.local', 'bin', 'gaia'), launcher, script, ...registrationError ? { registrationError } : {} }
 }

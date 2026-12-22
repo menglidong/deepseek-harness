@@ -1,6 +1,6 @@
-DeepSeek Harness
-DeepSeek Harness
-Welcome to DeepSeek Harness
+GAIA
+GAIA
+Welcome to GAIA
 Build potential. Explore intelligence.
 Sign in
 Add API Key

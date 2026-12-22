@@ -162,7 +162,7 @@ describe('desktop feed metadata headers', () => {
           provider: 'generic' as const,
           url: 'https://fallback.example.com/feeds/win-x64/',
           channel: 'stable',
-          updaterCacheDirName: 'deepseek-harness-updater',
+          updaterCacheDirName: 'gaia-updater',
         }),
       },
       stagingUserIdPromise: { value: Promise.resolve('device-uuid-2') },
@@ -188,7 +188,7 @@ describe('desktop feed metadata headers', () => {
       'x-client-arch': 'x64',
     })
     await expect(updater.configOnDisk.value).resolves.toMatchObject({
-      updaterCacheDirName: 'deepseek-harness-updater',
+      updaterCacheDirName: 'gaia-updater',
       provider: 'generic',
       url: 'https://tenant.example.com/dsh-desk/feeds/win-x64/',
       channel: 'nightly',

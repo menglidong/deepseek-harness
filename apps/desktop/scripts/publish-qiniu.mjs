@@ -2,8 +2,8 @@
  * Publish the unsigned win-x64 desktop build as an electron-updater feed on Qiniu (Kodo + CDN).
  *
  * Objects published under the bound CDN host:
- *   dsh-desk/bin/win-x64/deepseek-harness-<version>-win-x64.exe        NSIS installer
- *   dsh-desk/bin/win-x64/deepseek-harness-<version>-win-x64.exe.blockmap  differential blockmap (when present)
+ *   dsh-desk/bin/win-x64/gaia-<version>-win-x64.exe        NSIS installer
+ *   dsh-desk/bin/win-x64/gaia-<version>-win-x64.exe.blockmap  differential blockmap (when present)
  *   dsh-desk/feeds/win-x64/nightly.yml                                 channel metadata (absolute URLs)
  *   api/v0/check_client_update                                         mandatory-update policy (static, no force)
  *
@@ -103,7 +103,7 @@ if (dshVersion !== desktopVersion) {
 // bin scope may publish the build under a custom key name (fresh CDN key = never a stale overwrite).
 const binNameBase = binOnly && env.QINIU_BIN_NAME?.trim()
   ? env.QINIU_BIN_NAME.trim()
-  : `deepseek-harness-${dshVersion}-win-x64`
+  : `gaia-${dshVersion}-win-x64`
 const exeName = `${binNameBase}.exe`
 
 async function sha512Base64File(path) {

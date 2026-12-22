@@ -1,14 +1,14 @@
 {
   "name": "@deepseek-ai/dsh-desktop",
-  "description": "Electron desktop shell for a bundled dsh runtime and external plugins",
+  "description": "Electron desktop shell for GAIA and external plugins",
   "version": "0.3.0-rc.4",
   "private": true,
   "license": "MIT",
   "author": {
-    "name": "Hangzhou DeepSeek Artificial Intelligence Co., Ltd."
+    "name": "GAIA"
   },
   "type": "module",
-  "desktopName": "deepseek-harness.desktop",
+  "desktopName": "gaia.desktop",
   "main": "lib/main.js",
   "scripts": {
     "test:installer": "node scripts/test-windows-installer.mjs",

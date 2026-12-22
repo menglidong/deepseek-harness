@@ -53,9 +53,9 @@ async function fixture(options: {
   await writeFile(join(worker, 'package.json'), '{"type":"module"}\n')
   const state = {
     registrationError: options.registrationError, fingerprint: 'a'.repeat(64), managed: options.managed ?? false, available: true, kind: options.managed ? 'symlink' : 'file',
-    destination: join(root, process.platform === 'win32' ? 'dsh.cmd' : 'dsh'),
-    directory: root, launcher: join(root, 'desktop-dsh'),
-    activeCommand: options.managed && !options.shadowed ? join(root, process.platform === 'win32' ? 'dsh.cmd' : 'dsh') : join(root, 'other-dsh'),
+    destination: join(root, process.platform === 'win32' ? 'gaia.cmd' : 'gaia'),
+    directory: root, launcher: join(root, 'desktop-gaia'),
+    activeCommand: options.managed && !options.shadowed ? join(root, process.platform === 'win32' ? 'gaia.cmd' : 'gaia') : join(root, 'other-gaia'),
   }
   if (process.platform !== 'win32') {
     const shell = join(root, 'lookup-shell')
@@ -216,7 +216,7 @@ it.skipIf(process.platform === 'win32').each([
       buttons: managed ? [zh.cliCommandClose, zh.cliCommandRemove] : [zh.cliCommandClose],
     })
     const detail = f.show.mock.calls[0]![0].detail
-    if (registrationError === 'EINVAL') expect(detail).toMatch(/启动入口被占用，请检查 .*desktop-dsh。/u)
+    if (registrationError === 'EINVAL') expect(detail).toMatch(/启动入口被占用，请检查 .*desktop-gaia。/u)
     else expect(detail).toBe(zh.cliCommandRestoreEntry)
     expect(await f.calls()).toEqual([{ operation: 'inspect' }])
   } finally {

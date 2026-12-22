@@ -69,8 +69,8 @@ describe('dsh platform publish', () => {
 
   it('requests tickets, uploads bytes, and commits hashes', async () => {
     const payloads: Record<string, string> = {
-      'deepseek-harness-0.3.0-rc.4-base.1-win-x64-unsigned.exe': 'installer-bytes',
-      'deepseek-harness-0.3.0-rc.4-base.1-win-x64-unsigned.exe.blockmap': 'blockmap-bytes',
+      'gaia-0.3.0-rc.4-base.1-win-x64-unsigned.exe': 'installer-bytes',
+      'gaia-0.3.0-rc.4-base.1-win-x64-unsigned.exe.blockmap': 'blockmap-bytes',
       'checksums.txt': 'sha256 sums',
       'dsh-build-report.json': '{"jobId":"job-1"}',
     }
@@ -133,9 +133,9 @@ describe('dsh platform publish', () => {
     if (ticketRequest === undefined || commitRequest === undefined) throw new Error('missing request capture')
     expect(ticketRequest.token).toBe('job-token')
     expect(ticketRequest.body.jobId).toBe('job-1')
-    expect(ticketRequest.body.artifacts.map((item: TicketItem) => item.kind)).toEqual(['checksums', 'installer', 'blockmap', 'report'])
+    expect(ticketRequest.body.artifacts.map((item: TicketItem) => item.kind)).toEqual(['checksums', 'report', 'installer', 'blockmap'])
     expect(uploaded.size).toBe(4)
-    expect(uploaded.get('deepseek-harness-0.3.0-rc.4-base.1-win-x64-unsigned.exe')).toEqual({
+    expect(uploaded.get('gaia-0.3.0-rc.4-base.1-win-x64-unsigned.exe')).toEqual({
       body: 'installer-bytes',
       contentType: 'application/vnd.microsoft.portable-executable',
     })
@@ -144,8 +144,8 @@ describe('dsh platform publish', () => {
     const installer = commitRequest.body.artifacts.find((item: PublishedArtifact) => item.kind === 'installer')
     expect(installer).toMatchObject({
       kind: 'installer',
-      filename: 'deepseek-harness-0.3.0-rc.4-base.1-win-x64-unsigned.exe',
-      objectKey: 'dsh-artifacts/jobs/job-1/win-x64/installer/deepseek-harness-0.3.0-rc.4-base.1-win-x64-unsigned.exe',
+      filename: 'gaia-0.3.0-rc.4-base.1-win-x64-unsigned.exe',
+      objectKey: 'dsh-artifacts/jobs/job-1/win-x64/installer/gaia-0.3.0-rc.4-base.1-win-x64-unsigned.exe',
       size: Buffer.byteLength('installer-bytes'),
       sha256: createHash('sha256').update('installer-bytes').digest('hex'),
     })

@@ -420,7 +420,7 @@ async function main(): Promise<void> {
   const development = !app.isPackaged
   const tenantProfile = loadDesktopTenantProfile({
     env: process.env,
-    resourcesPath: process.resourcesPath,
+    resourcesPath: process.resourcesPath || join(app.getAppPath(), 'resources'),
     userDataPath: app.getPath('userData'),
     appVersion: app.getVersion(),
     packaged: app.isPackaged,
@@ -1297,7 +1297,7 @@ async function main(): Promise<void> {
   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
     : join(process.resourcesPath, 'icon.png')
   app.setAboutPanelOptions({
-    applicationName: 'DeepSeek Harness',
+    applicationName: 'GAIA',
     applicationVersion: app.getVersion(),
     // The release has no separate build number; omit Electron's bundle version.
     version: '',
@@ -1711,7 +1711,7 @@ async function main(): Promise<void> {
       console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
     })
     await appImageWork
-  } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
+  } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('gaia')
 
   focusPrimaryWindow = (secondLaunch = false) => {
     if (quitting) return
@@ -1742,7 +1742,7 @@ async function main(): Promise<void> {
 
   app.on('open-url', (event, url) => {
     event.preventDefault()
-    if (url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()
+    if (url === 'gaia://open' || url === 'gaia://open/') focusPrimaryWindow()
   })
 
   app.on('activate', (_event, hasVisibleWindows) => {
