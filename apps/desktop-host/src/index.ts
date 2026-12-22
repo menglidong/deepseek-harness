@@ -45,10 +45,15 @@ async function main(): Promise<void> {
   const { values, positionals: [pnpm, nodeBin] } = parseArgs({
     args: process.argv.slice(5),
     allowPositionals: true,
-    options: { 'frame-receiver-path': { type: 'string' } },
+    options: {
+      'frame-receiver-path': { type: 'string' },
+      'tenant-overlay': { type: 'string' },
+    },
   })
   const receiverPath = values['frame-receiver-path']
   if (receiverPath !== undefined && !isAbsolute(receiverPath)) throw new Error('--frame-receiver-path must be absolute')
+  const tenantOverlay = values['tenant-overlay']
+  if (tenantOverlay !== undefined && !isAbsolute(tenantOverlay)) throw new Error('--tenant-overlay must be absolute')
   // Set before the launch-environment snapshot and profile evaluation; empty means the payload sits beside the runtime directory.
   process.env.DSH_PRIMARY_RUNTIME = process.argv[4] || join(runtimeDir, '..', 'runtime', 'primary-runtime')
   const installAnchor = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
@@ -58,7 +63,7 @@ async function main(): Promise<void> {
     environment: loadLayeredEnv('dsh'),
     profile: 'desktop',
     resolvedProfile: { profile, installAnchor },
-    patchFiles: [],
+    patchFiles: tenantOverlay === undefined ? [] : [tenantOverlay],
     args: ['--no-open', '--host', '127.0.0.1', '--port', '0'],
     ...(pnpm === undefined ? {} : {
       packageManager: {

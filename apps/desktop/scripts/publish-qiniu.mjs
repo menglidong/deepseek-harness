@@ -208,7 +208,7 @@ async function putObject(key, localFile, mimeType) {
   if (size >= PARALLEL_THRESHOLD) {
     try {
       console.log(`publish-qiniu: parallel multipart upload ${key} (${size} bytes)`)
-      await parallelPut({ file: localFile, key, bucket, zone: zoneName, mimeType, qiniu, accessKey, secretKey })
+      await parallelPut({ file: localFile, key, bucket, zone: zoneName, mimeType, accessKey, secretKey })
       console.log(`publish-qiniu: uploaded ${key}`)
       return
     } catch (err) {

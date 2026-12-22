@@ -2,9 +2,9 @@ import { readInstallerLocales, renderInstallerStrings } from './installer-locale
 import { officePackageDirectories } from '../../../scripts/libreoffice-packages.mjs'
 import { sharedTextureAddonNames, verifySharedTextureAddons } from './verify-shared-texture.mjs'
 import { X509Certificate } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -38,6 +38,42 @@ import {
   verifyMacOSAppUpdateConfig,
   writeMacOSAppUpdateConfig,
 } from './macos-app-update-config.mjs'
+
+/**
+ * Persist build-time tenant verification public keys as a packaged resource.
+ * @param {NodeJS.ProcessEnv} env - Packaging environment.
+ * @param {{ root: string }} buildPaths - Target build root.
+ * @returns {string | undefined} Absolute resource path, or undefined when tenant verification is not configured.
+ */
+export function writeTenantPublicKeysResource(env, buildPaths) {
+  const raw = env.DSH_TENANT_PUBLIC_KEYS?.trim()
+  if (raw === undefined || raw === '') return undefined
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('desktop package: DSH_TENANT_PUBLIC_KEYS must be valid JSON')
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed) || Object.keys(parsed).length === 0) {
+    throw new Error('desktop package: DSH_TENANT_PUBLIC_KEYS must map key ids to Ed25519 public keys')
+  }
+  for (const [keyId, value] of Object.entries(parsed)) {
+    if (!/^[A-Za-z0-9._-]{1,64}$/u.test(keyId) || typeof value !== 'string' || value.trim() === '') {
+      throw new Error(`desktop package: invalid tenant public key entry ${JSON.stringify(keyId)}`)
+    }
+    const trimmed = value.trim()
+    if (!trimmed.includes('-----BEGIN PUBLIC KEY-----')) {
+      const decoded = Buffer.from(trimmed, 'base64')
+      if (decoded.length !== 32) {
+        throw new Error(`desktop package: tenant public key ${keyId} must be a base64 32-byte Ed25519 key or PEM public key`)
+      }
+    }
+  }
+  const resourcePath = join(buildPaths.root, 'tenant-public-keys.json')
+  mkdirSync(dirname(resourcePath), { recursive: true })
+  writeFileSync(resourcePath, `${JSON.stringify(parsed)}\n`, 'utf8')
+  return resourcePath
+}
 
 /**
  * Create electron-builder configuration from one release environment.
@@ -110,6 +146,7 @@ export function createElectronBuilderConfig(
   }
   const update = (unsigned && env.DSH_DESKTOP_UNSIGNED_UPDATE_FEED !== '1') ? undefined
     : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
+  const tenantPublicKeysResource = writeTenantPublicKeysResource(env, buildPaths)
   if (preparedRuntime !== undefined) buildPaths.dsh = preparedRuntime
   // electron-builder merges extraMetadata into the packaged manifest, so a build version here reaches
   // the artifact names, the update feed, and the installed app.getVersion() the updater compares against.
@@ -172,6 +209,7 @@ export function createElectronBuilderConfig(
     asarUnpack: unpack,
     extraResources: [
       { from: buildPaths.runtime, to: 'runtime' },
+      ...(tenantPublicKeysResource === undefined ? [] : [{ from: tenantPublicKeysResource, to: 'tenant-public-keys.json' }]),
       { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),

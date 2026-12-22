@@ -1,0 +1,603 @@
+/** Signed tenant profile loading, verification, and runtime update selection. */
+
+import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { satisfies, valid, validRange } from 'semver'
+import type { DesktopUpdateChannel } from './update-channel.ts'
+
+const REQUIRED_FILES = ['tenant-profile.json', 'tenant.cordis.patch.yml'] as const
+const KEY_ID_RE = /^[A-Za-z0-9._-]{1,64}$/u
+const PROJECT_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/u
+const FILE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/u
+const SHA256_RE = /^[a-f0-9]{64}$/u
+const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex')
+
+/** Validated declarative fields the Desktop base consumes at runtime. */
+export interface DesktopTenantProfileManifest {
+  readonly schemaVersion: 1
+  readonly projectKey: string
+  readonly tenantId: string
+  readonly projectNo: string
+  readonly configVersion: number
+  readonly configHash: string
+  readonly baseCompatRange: string
+  readonly brand: {
+    readonly productName: string
+    readonly companyName: string
+    readonly appId?: string
+    readonly copyright?: string
+  }
+  readonly runtime: {
+    readonly origin: string
+    readonly baseURL: string
+    readonly apiKeyRoute: boolean
+    readonly apiKeyModels: readonly string[]
+    readonly customProvider: boolean
+    readonly telemetry: { readonly disabled: boolean; readonly endpoint?: string }
+    readonly webTools: 'disabled' | 'gateway'
+  }
+  readonly distribution: {
+    readonly mode: 'offline' | 'public-feed' | 'self-hosted'
+    readonly channel: DesktopUpdateChannel
+    readonly feedProjectKey?: string
+    readonly feedOrigin?: string
+  }
+  readonly files: readonly string[]
+}
+
+/** Runtime update policy derived from the verified tenant profile. */
+export interface DesktopTenantUpdate {
+  readonly enabled: boolean
+  readonly feedUrl?: string
+  readonly channel: DesktopUpdateChannel
+  readonly policyOrigin?: string
+}
+
+/** Verified runtime tenant profile and the materialized overlay path for the Host. */
+export interface LoadedDesktopTenantProfile {
+  readonly manifest: DesktopTenantProfileManifest
+  readonly overlayPath: string
+  readonly profilePath: string
+  readonly update: DesktopTenantUpdate
+}
+
+/** Verified contents of a signed tenant profile bundle. */
+export interface VerifiedTenantProfileBundle {
+  readonly manifest: DesktopTenantProfileManifest
+  readonly overlayYaml: string
+  readonly sha256: string
+  readonly signature: string
+}
+
+/** Inputs used to locate and verify the installed tenant profile. */
+export interface LoadDesktopTenantProfileOptions {
+  readonly env: NodeJS.ProcessEnv
+  readonly resourcesPath: string
+  readonly userDataPath: string
+  readonly appVersion: string
+  readonly packaged: boolean
+  readonly platform?: NodeJS.Platform
+  readonly arch?: string
+}
+
+function record(value: unknown, label: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`desktop tenant: ${label} must be an object`)
+  }
+  return value as Record<string, unknown>
+}
+
+function onlyKeys(value: Record<string, unknown>, allowed: readonly string[], label: string): void {
+  const known = new Set(allowed)
+  for (const key of Object.keys(value)) {
+    if (!known.has(key)) throw new Error(`desktop tenant: unsupported ${label} field ${JSON.stringify(key)}`)
+  }
+}
+
+function requiredString(value: unknown, label: string): string {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`desktop tenant: ${label} must be a non-empty string`)
+  }
+  return value
+}
+
+function optionalString(value: unknown, label: string): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string') throw new Error(`desktop tenant: ${label} must be a string`)
+  return value
+}
+
+function requiredBoolean(value: unknown, label: string): boolean {
+  if (typeof value !== 'boolean') throw new Error(`desktop tenant: ${label} must be a boolean`)
+  return value
+}
+
+function parseHttpsOrigin(raw: unknown, label: string): string {
+  const value = requiredString(raw, label)
+  let parsed: URL
+  try {
+    parsed = new URL(value)
+  } catch {
+    throw new Error(`desktop tenant: ${label} must be an absolute URL`)
+  }
+  if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== ''
+    || parsed.pathname !== '/' || parsed.search !== '' || parsed.hash !== '') {
+    throw new Error(`desktop tenant: ${label} must be an HTTPS origin without credentials, path, query, or fragment`)
+  }
+  return parsed.origin
+}
+
+function validateOptionalHttpUrl(value: unknown, label: string): string | undefined {
+  if (value === undefined || value === '') return undefined
+  const text = requiredString(value, label)
+  let parsed: URL
+  try {
+    parsed = new URL(text)
+  } catch {
+    throw new Error(`desktop tenant: ${label} must be an absolute URL`)
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`desktop tenant: ${label} must use http or https`)
+  }
+  return parsed.href
+}
+
+function validateOptionalStringMap(value: unknown, allowed: readonly string[], label: string): void {
+  if (value === undefined) return
+  const map = record(value, label)
+  onlyKeys(map, allowed, label)
+  for (const key of Object.keys(map)) {
+    if (map[key] !== undefined && typeof map[key] !== 'string') {
+      throw new Error(`desktop tenant: ${label}.${key} must be a string`)
+    }
+  }
+}
+
+function parseBrand(value: unknown): DesktopTenantProfileManifest['brand'] {
+  const brand = record(value, 'brand')
+  onlyKeys(brand, ['productName', 'companyName', 'appId', 'copyright', 'protocol', 'dataDirs', 'links'], 'brand')
+  const productName = requiredString(brand.productName, 'brand.productName')
+  const companyName = requiredString(brand.companyName, 'brand.companyName')
+  const appId = optionalString(brand.appId, 'brand.appId')
+  const copyright = optionalString(brand.copyright, 'brand.copyright')
+  validateOptionalStringMap(brand.protocol, ['name', 'scheme'], 'brand.protocol')
+  validateOptionalStringMap(brand.links, ['website', 'docs', 'feedback'], 'brand.links')
+  if (brand.dataDirs !== undefined) {
+    const dirs = record(brand.dataDirs, 'brand.dataDirs')
+    onlyKeys(dirs, ['dshHomeDirName', 'agentsHomeDirName'], 'brand.dataDirs')
+    for (const key of Object.keys(dirs)) {
+      const name = optionalString(dirs[key], `brand.dataDirs.${key}`) ?? ''
+      if (name === '') continue
+      if (!/^\.[A-Za-z0-9._-]{1,63}$/u.test(name) || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
+        throw new Error(`desktop tenant: brand.dataDirs.${key} must be a single dot-prefixed directory name`)
+      }
+    }
+    const home = optionalString(dirs.dshHomeDirName, 'brand.dataDirs.dshHomeDirName') ?? ''
+    const agents = optionalString(dirs.agentsHomeDirName, 'brand.dataDirs.agentsHomeDirName') ?? ''
+    if (home !== '' && home === agents) throw new Error('desktop tenant: brand.dataDirs directories must differ')
+  }
+  return {
+    productName,
+    companyName,
+    ...(appId === undefined ? {} : { appId }),
+    ...(copyright === undefined ? {} : { copyright }),
+  }
+}
+
+function parseRuntime(value: unknown): DesktopTenantProfileManifest['runtime'] {
+  const runtime = record(value, 'runtime')
+  onlyKeys(runtime, ['origin', 'baseURL', 'apiKeyRoute', 'apiKeyModels', 'customProvider', 'telemetry', 'webTools'], 'runtime')
+  const origin = parseHttpsOrigin(runtime.origin, 'runtime.origin')
+  const baseURLText = requiredString(runtime.baseURL, 'runtime.baseURL')
+  let baseURL: URL
+  try {
+    baseURL = new URL(baseURLText)
+  } catch {
+    throw new Error('desktop tenant: runtime.baseURL must be an absolute URL')
+  }
+  if (baseURL.origin !== origin || baseURL.pathname !== '/anthropic' || baseURL.search !== '' || baseURL.hash !== ''
+    || baseURL.username !== '' || baseURL.password !== '') {
+    throw new Error('desktop tenant: runtime.baseURL must be an HTTPS /anthropic URL on the runtime origin')
+  }
+  const apiKeyRoute = requiredBoolean(runtime.apiKeyRoute, 'runtime.apiKeyRoute')
+  const customProvider = requiredBoolean(runtime.customProvider, 'runtime.customProvider')
+  if (!Array.isArray(runtime.apiKeyModels) || runtime.apiKeyModels.some(item => typeof item !== 'string' || item.trim() === '')) {
+    throw new Error('desktop tenant: runtime.apiKeyModels must be an array of non-empty strings')
+  }
+  const apiKeyModels = runtime.apiKeyModels as string[]
+  const telemetry = record(runtime.telemetry, 'runtime.telemetry')
+  onlyKeys(telemetry, ['disabled', 'endpoint'], 'runtime.telemetry')
+  const telemetryDisabled = requiredBoolean(telemetry.disabled, 'runtime.telemetry.disabled')
+  const telemetryEndpoint = validateOptionalHttpUrl(telemetry.endpoint, 'runtime.telemetry.endpoint')
+  if (runtime.webTools !== 'disabled' && runtime.webTools !== 'gateway') {
+    throw new Error('desktop tenant: runtime.webTools must be disabled or gateway')
+  }
+  return {
+    origin,
+    baseURL: `${baseURL.origin}/anthropic`,
+    apiKeyRoute,
+    apiKeyModels,
+    customProvider,
+    telemetry: {
+      disabled: telemetryDisabled,
+      ...(telemetryEndpoint === undefined ? {} : { endpoint: telemetryEndpoint }),
+    },
+    webTools: runtime.webTools,
+  }
+}
+
+function parseDistribution(value: unknown): DesktopTenantProfileManifest['distribution'] {
+  const distribution = record(value, 'distribution')
+  onlyKeys(distribution, ['mode', 'channel', 'feedProjectKey', 'feedOrigin', 'policy'], 'distribution')
+  const mode = distribution.mode
+  if (mode !== 'offline' && mode !== 'public-feed' && mode !== 'self-hosted') {
+    throw new Error('desktop tenant: distribution.mode must be offline, public-feed, or self-hosted')
+  }
+  const channel = distribution.channel
+  if (channel !== 'stable' && channel !== 'nightly' && channel !== 'develop') {
+    throw new Error('desktop tenant: distribution.channel must be stable, nightly, or develop')
+  }
+  const feedProjectKey = optionalString(distribution.feedProjectKey, 'distribution.feedProjectKey')
+  if (feedProjectKey !== undefined && feedProjectKey !== '' && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(feedProjectKey)) {
+    throw new Error('desktop tenant: distribution.feedProjectKey is invalid')
+  }
+  let feedOrigin: string | undefined
+  if (distribution.feedOrigin !== undefined && distribution.feedOrigin !== '') {
+    feedOrigin = parseHttpsOrigin(distribution.feedOrigin, 'distribution.feedOrigin')
+  }
+  if (distribution.policy !== undefined) {
+    const policy = record(distribution.policy, 'distribution.policy')
+    onlyKeys(policy, ['forceVersion', 'title', 'detail'], 'distribution.policy')
+    if (policy.forceVersion !== undefined && policy.forceVersion !== null) {
+      requiredString(policy.forceVersion, 'distribution.policy.forceVersion')
+    }
+    optionalString(policy.title, 'distribution.policy.title')
+    optionalString(policy.detail, 'distribution.policy.detail')
+  }
+  return {
+    mode,
+    channel,
+    ...(feedProjectKey === undefined || feedProjectKey === '' ? {} : { feedProjectKey }),
+    ...(feedOrigin === undefined ? {} : { feedOrigin }),
+  }
+}
+
+function parsePlugins(value: unknown): void {
+  if (value === undefined) return
+  const plugins = record(value, 'plugins')
+  onlyKeys(plugins, ['mode', 'marketBundle', 'officialCatalog'], 'plugins')
+  const mode = optionalString(plugins.mode, 'plugins.mode')
+  if (mode !== undefined && mode !== 'builtin') throw new Error('desktop tenant: plugins.mode must be builtin')
+  const market = optionalString(plugins.marketBundle, 'plugins.marketBundle')
+  if (market !== undefined && market !== 'disabled') throw new Error('desktop tenant: plugins.marketBundle must be disabled')
+  const catalog = optionalString(plugins.officialCatalog, 'plugins.officialCatalog')
+  if (catalog !== undefined && catalog !== 'keep') throw new Error('desktop tenant: plugins.officialCatalog must be keep')
+}
+
+function parseFiles(value: unknown): readonly string[] {
+  if (!Array.isArray(value) || value.length === 0) throw new Error('desktop tenant: files must be a non-empty array')
+  const files: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string' || !FILE_NAME_RE.test(item) || item.includes('..') || item.startsWith('/') || item.includes('\\')) {
+      throw new Error('desktop tenant: files contains an invalid file name')
+    }
+    if (files.includes(item)) throw new Error(`desktop tenant: files contains duplicate ${JSON.stringify(item)}`)
+    files.push(item)
+  }
+  for (const required of REQUIRED_FILES) {
+    if (!files.includes(required)) throw new Error(`desktop tenant: files must include ${required}`)
+  }
+  return files
+}
+
+/**
+ * Validate the declarative manifest and base-version compatibility.
+ * @param value - Parsed `tenant-profile.json` manifest.
+ * @param appVersion - Installed base application version.
+ * @returns Validated manifest fields consumed by the Desktop shell.
+ */
+export function parseTenantProfileManifest(value: unknown, appVersion: string): DesktopTenantProfileManifest {
+  const root = record(value, 'tenant-profile.json')
+  onlyKeys(root, ['schemaVersion', 'projectKey', 'tenantId', 'projectNo', 'configVersion', 'configHash', 'baseCompatRange', 'brand', 'runtime', 'distribution', 'plugins', 'files'], 'tenant-profile.json')
+  if (root.schemaVersion !== 1) throw new Error('desktop tenant: schemaVersion must be 1')
+  const projectKey = requiredString(root.projectKey, 'projectKey')
+  if (!PROJECT_KEY_RE.test(projectKey)) throw new Error('desktop tenant: projectKey is invalid')
+  const tenantId = requiredString(root.tenantId, 'tenantId')
+  const projectNo = requiredString(root.projectNo, 'projectNo')
+  if (typeof root.configVersion !== 'number' || !Number.isSafeInteger(root.configVersion) || root.configVersion < 0) {
+    throw new Error('desktop tenant: configVersion must be a non-negative integer')
+  }
+  const configHash = requiredString(root.configHash, 'configHash').toLowerCase()
+  if (!SHA256_RE.test(configHash)) throw new Error('desktop tenant: configHash must be a sha256 hex digest')
+  const baseCompatRange = requiredString(root.baseCompatRange, 'baseCompatRange')
+  if (validRange(baseCompatRange) === null) throw new Error('desktop tenant: baseCompatRange is not a valid semver range')
+  if (valid(appVersion) === null) throw new Error(`desktop tenant: installed version ${appVersion} is not semver`)
+  if (!satisfies(appVersion, baseCompatRange, { includePrerelease: true })) {
+    throw new Error(`desktop tenant: tenant profile requires base version ${baseCompatRange}, installed ${appVersion}`)
+  }
+  const brand = parseBrand(root.brand)
+  const runtime = parseRuntime(root.runtime)
+  const distribution = parseDistribution(root.distribution)
+  parsePlugins(root.plugins)
+  const files = parseFiles(root.files)
+  return {
+    schemaVersion: 1,
+    projectKey,
+    tenantId,
+    projectNo,
+    configVersion: root.configVersion,
+    configHash,
+    baseCompatRange,
+    brand,
+    runtime,
+    distribution,
+    files,
+  }
+}
+
+function parseEd25519PublicKey(raw: string): KeyObject {
+  const value = raw.trim()
+  let key: KeyObject
+  try {
+    if (value.includes('-----BEGIN PUBLIC KEY-----')) {
+      key = createPublicKey(value)
+    } else {
+      const decoded = Buffer.from(value, 'base64')
+      if (decoded.length !== 32) throw new Error('raw Ed25519 public key must be 32 bytes')
+      key = createPublicKey({
+        key: Buffer.concat([ED25519_SPKI_PREFIX, decoded]),
+        format: 'der',
+        type: 'spki',
+      })
+    }
+  } catch (error) {
+    throw new Error(`desktop tenant: invalid Ed25519 public key: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (key.asymmetricKeyType !== 'ed25519') throw new Error('desktop tenant: public key must be Ed25519')
+  return key
+}
+
+/**
+ * Parse the build-time trusted Ed25519 public key map.
+ * @param raw - JSON object mapping key ids to base64 raw keys or PEM public keys.
+ * @returns Trusted public keys indexed by key id.
+ */
+export function parseTenantPublicKeys(raw: string): ReadonlyMap<string, KeyObject> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('desktop tenant: public keys configuration is not valid JSON')
+  }
+  const keysObject = record(parsed, 'public keys configuration')
+  const entries = Object.entries(keysObject)
+  if (entries.length === 0) throw new Error('desktop tenant: public keys configuration is empty')
+  const keys = new Map<string, KeyObject>()
+  for (const [keyId, value] of entries) {
+    if (!KEY_ID_RE.test(keyId)) throw new Error(`desktop tenant: invalid public key id ${JSON.stringify(keyId)}`)
+    if (typeof value !== 'string' || value.trim() === '') {
+      throw new Error(`desktop tenant: public key ${keyId} must be a non-empty string`)
+    }
+    keys.set(keyId, parseEd25519PublicKey(value))
+  }
+  return keys
+}
+
+function parseSignatureEnvelope(raw: string): { readonly keyId: string; readonly bytes: Buffer } {
+  const parts = raw.split(':')
+  if (parts.length !== 3 || parts[0] !== 'ed25519' || parts[1] === undefined || !KEY_ID_RE.test(parts[1])) {
+    throw new Error('desktop tenant: signature must use ed25519:<keyId>:<base64>')
+  }
+  const encoded = parts[2] ?? ''
+  const bytes = Buffer.from(encoded, 'base64')
+  if (bytes.length !== 64 || bytes.toString('base64') !== encoded) {
+    throw new Error('desktop tenant: Ed25519 signature must be 64 base64-encoded bytes')
+  }
+  return { keyId: parts[1], bytes }
+}
+
+/**
+ * Verify a signed runtime bundle and parse its manifest and overlay.
+ * @param raw - Bundle JSON containing `payloadJson`, digest, and Ed25519 signature.
+ * @param keys - Trusted public keys indexed by key id.
+ * @param appVersion - Installed base application version.
+ * @returns Verified manifest and overlay content.
+ */
+export function verifyTenantProfileBundle(
+  raw: string,
+  keys: ReadonlyMap<string, KeyObject>,
+  appVersion: string,
+): VerifiedTenantProfileBundle {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('desktop tenant: tenant profile bundle is not valid JSON')
+  }
+  const root = record(parsed, 'tenant profile bundle')
+  onlyKeys(root, ['schemaVersion', 'algorithm', 'sha256', 'signature', 'payloadJson'], 'tenant profile bundle')
+  if (root.schemaVersion !== 1) throw new Error('desktop tenant: bundle schemaVersion must be 1')
+  if (root.algorithm !== 'ed25519') throw new Error('desktop tenant: bundle algorithm must be ed25519')
+  const sha256 = requiredString(root.sha256, 'sha256').toLowerCase()
+  if (!SHA256_RE.test(sha256)) throw new Error('desktop tenant: bundle sha256 is invalid')
+  const signature = requiredString(root.signature, 'signature')
+  if (typeof root.payloadJson !== 'string' || root.payloadJson === '') throw new Error('desktop tenant: bundle payloadJson is empty')
+  const digestHex = createHash('sha256').update(root.payloadJson, 'utf8').digest('hex')
+  if (digestHex !== sha256) throw new Error('desktop tenant: bundle payload digest does not match sha256')
+  const parsedSignature = parseSignatureEnvelope(signature)
+  const publicKey = keys.get(parsedSignature.keyId)
+  if (publicKey === undefined) throw new Error(`desktop tenant: no trusted public key for ${parsedSignature.keyId}`)
+  if (!verify(null, Buffer.from(sha256, 'hex'), publicKey, parsedSignature.bytes)) {
+    throw new Error('desktop tenant: tenant profile signature verification failed')
+  }
+  let payload: unknown
+  try {
+    payload = JSON.parse(root.payloadJson)
+  } catch {
+    throw new Error('desktop tenant: bundle payloadJson does not contain valid JSON')
+  }
+  const payloadRecord = record(payload, 'bundle payload')
+  const files = new Map<string, string>()
+  for (const [name, content] of Object.entries(payloadRecord)) {
+    if (!FILE_NAME_RE.test(name) || name.includes('..') || name.startsWith('/') || name.includes('\\')) {
+      throw new Error('desktop tenant: bundle payload contains an invalid file name')
+    }
+    if (typeof content !== 'string') throw new Error(`desktop tenant: bundle payload file ${name} must be a string`)
+    files.set(name, content)
+  }
+  for (const required of REQUIRED_FILES) {
+    if (!files.has(required)) throw new Error(`desktop tenant: bundle payload is missing ${required}`)
+  }
+  const manifestText = files.get('tenant-profile.json') ?? ''
+  const overlayYaml = files.get('tenant.cordis.patch.yml') ?? ''
+  if (overlayYaml.trim() === '' || overlayYaml.includes('\0')) throw new Error('desktop tenant: tenant overlay is empty or invalid')
+  let manifestValue: unknown
+  try {
+    manifestValue = JSON.parse(manifestText)
+  } catch {
+    throw new Error('desktop tenant: tenant-profile.json inside bundle is not valid JSON')
+  }
+  const manifest = parseTenantProfileManifest(manifestValue, appVersion)
+  const declared = new Set(manifest.files)
+  if (declared.size !== files.size || [...files.keys()].some(name => !declared.has(name))) {
+    throw new Error('desktop tenant: manifest files do not match bundle payload files')
+  }
+  return { manifest, overlayYaml, sha256, signature }
+}
+
+/**
+ * Resolve the Desktop target identifier used in update feed paths.
+ * @param platform - Node platform identifier.
+ * @param arch - Node architecture identifier.
+ * @returns Desktop target name such as `win-x64`.
+ */
+export function resolveTenantUpdateTarget(platform: NodeJS.Platform, arch: string): string {
+  const os = platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : platform
+  const target = `${os}-${arch}`
+  if (target !== 'win-x64' && target !== 'mac-x64' && target !== 'mac-arm64' && target !== 'linux-x64') {
+    throw new Error(`desktop tenant: unsupported target ${target}`)
+  }
+  return target
+}
+
+/**
+ * Derive updater feed and mandatory policy endpoints from the verified manifest.
+ * @param manifest - Verified tenant manifest.
+ * @param platform - Node platform identifier.
+ * @param arch - Node architecture identifier.
+ * @returns Update policy for the Desktop shell.
+ */
+export function resolveTenantUpdate(
+  manifest: DesktopTenantProfileManifest,
+  platform: NodeJS.Platform,
+  arch: string,
+): DesktopTenantUpdate {
+  const distribution = manifest.distribution
+  if (distribution.mode === 'offline') return { enabled: false, channel: distribution.channel }
+  const target = resolveTenantUpdateTarget(platform, arch)
+  const feedOrigin = distribution.feedOrigin ?? manifest.runtime.origin
+  return {
+    enabled: true,
+    feedUrl: `${feedOrigin}/dsh-desk/feeds/${target}/`,
+    channel: distribution.channel,
+    policyOrigin: manifest.runtime.origin,
+  }
+}
+
+/**
+ * Stable profile locations outside the installation directory, per platform.
+ * @param env - Process environment for platform data directories.
+ * @param platform - Node platform identifier.
+ * @returns Candidate bundle paths in lookup order.
+ */
+export function defaultTenantProfilePaths(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  const home = env.HOME ?? env.USERPROFILE ?? homedir()
+  if (platform === 'win32') {
+    const programData = env.ProgramData ?? env.PROGRAMDATA ?? 'C:\\ProgramData'
+    const appData = env.APPDATA ?? join(home, 'AppData', 'Roaming')
+    return [
+      join(programData, 'DSH', 'tenant-profile.json'),
+      join(appData, 'DSH', 'tenant-profile.json'),
+    ]
+  }
+  if (platform === 'darwin') {
+    return [
+      '/Library/Application Support/DSH/tenant-profile.json',
+      join(home, 'Library', 'Application Support', 'DSH', 'tenant-profile.json'),
+    ]
+  }
+  const configHome = env.XDG_CONFIG_HOME ?? join(home, '.config')
+  return [
+    '/etc/dsh/tenant-profile.json',
+    join(configHome, 'dsh', 'tenant-profile.json'),
+  ]
+}
+
+function resolvePublicKeysRaw(options: LoadDesktopTenantProfileOptions): string | undefined {
+  if (!options.packaged) {
+    const fromEnv = options.env.DSH_TENANT_PUBLIC_KEYS?.trim()
+    if (fromEnv !== undefined && fromEnv !== '') return fromEnv
+  }
+  const resource = join(options.resourcesPath, 'tenant-public-keys.json')
+  if (!existsSync(resource)) return undefined
+  return readFileSync(resource, 'utf8')
+}
+
+function locateProfileFile(options: LoadDesktopTenantProfileOptions): string {
+  const explicit = options.env.DSH_TENANT_PROFILE?.trim()
+  if (explicit !== undefined && explicit !== '') {
+    const resolved = resolve(explicit)
+    const candidate = existsSync(resolved) && statSync(resolved).isDirectory()
+      ? join(resolved, 'tenant-profile.json')
+      : resolved
+    if (!existsSync(candidate)) throw new Error(`desktop tenant: tenant profile was not found at ${candidate}`)
+    return candidate
+  }
+  for (const candidate of defaultTenantProfilePaths(options.env, options.platform ?? process.platform)) {
+    if (existsSync(candidate)) return candidate
+  }
+  throw new Error('desktop tenant: a signed tenant profile is required but tenant-profile.json was not found')
+}
+
+function materializeOverlay(userDataPath: string, overlayYaml: string): string {
+  const directory = join(userDataPath, 'tenant')
+  mkdirSync(directory, { recursive: true })
+  const target = join(directory, 'tenant.cordis.patch.yml')
+  const temporary = `${target}.${String(process.pid)}.tmp`
+  writeFileSync(temporary, overlayYaml, { encoding: 'utf8', mode: 0o600 })
+  renameSync(temporary, target)
+  return target
+}
+
+/**
+ * Load, verify, and materialize the installed tenant profile when the base embeds tenant keys.
+ * @param options - Paths, environment, and installed version context.
+ * @returns Verified tenant profile, or undefined for a legacy base without embedded tenant keys.
+ */
+export function loadDesktopTenantProfile(
+  options: LoadDesktopTenantProfileOptions,
+): LoadedDesktopTenantProfile | undefined {
+  const keysRaw = resolvePublicKeysRaw(options)
+  if (keysRaw === undefined) return undefined
+  const keys = parseTenantPublicKeys(keysRaw)
+  const profilePath = locateProfileFile(options)
+  const bundleText = readFileSync(profilePath, 'utf8')
+  const verified = verifyTenantProfileBundle(bundleText, keys, options.appVersion)
+  const overlayPath = materializeOverlay(options.userDataPath, verified.overlayYaml)
+  const update = resolveTenantUpdate(
+    verified.manifest,
+    options.platform ?? process.platform,
+    options.arch ?? process.arch,
+  )
+  return {
+    manifest: verified.manifest,
+    overlayPath,
+    profilePath,
+    update,
+  }
+}

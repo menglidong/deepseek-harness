@@ -1,10 +1,11 @@
-import { createHash } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { classifyKind, publishArtifacts, type PublishedArtifact } from '../scripts/dsh-platform-publish.mjs'
+import { qiniuUploadToken, type ParallelPutOptions } from '../scripts/parallel-upload-qiniu.mjs'
 
 const cleanup: Array<() => void | Promise<void>> = []
 
@@ -21,11 +22,13 @@ async function tempArtifacts(files: Record<string, string>): Promise<string> {
 
 function listen(handler: (request: IncomingMessage, response: ServerResponse) => void | Promise<void>): Promise<string> {
   return new Promise((resolve) => {
-    const server = createServer(handler)
+    const server = createServer((request, response) => {
+      void handler(request, response)
+    })
     server.listen(0, '127.0.0.1', () => {
       const address = server.address()
       if (address === null || typeof address === 'string') throw new Error('unexpected server address')
-      cleanup.push(() => new Promise<void>(done => server.close(() => done())))
+      cleanup.push(() => new Promise<void>((done) => { server.close(() => { done() }) }))
       resolve(`http://127.0.0.1:${address.port}`)
     })
   })
@@ -147,6 +150,147 @@ describe('dsh platform publish', () => {
       sha256: createHash('sha256').update('installer-bytes').digest('hex'),
     })
     expect(result).toEqual(commitRequest.body.artifacts)
+  })
+
+  it('builds a Qiniu upload token scoped to the object key', () => {
+    const token = qiniuUploadToken({ accessKey: 'ak', secretKey: 'sk', bucket: 'blog', key: 'dsh-artifacts/a/b.exe', expiresSeconds: 3600 })
+    const [accessKey, sign, policy] = token.split(':')
+    expect(accessKey).toBe('ak')
+    const decoded = JSON.parse(Buffer.from(policy.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')) as { scope: string; deadline: number }
+    expect(decoded.scope).toBe('blog:dsh-artifacts/a/b.exe')
+    expect(decoded.deadline).toBeGreaterThan(Math.floor(Date.now() / 1000))
+    const expectedSign = createHmac('sha1', 'sk').update(policy).digest('base64').replace(/\+/g, '-').replace(/\//g, '_')
+    expect(sign).toBe(expectedSign)
+  })
+
+  it('uses Qiniu multipart upload for large artifacts and commits after it succeeds', async () => {
+    const dir = await tempArtifacts({ 'setup.exe': 'installer-bytes' })
+    let putCalls = 0
+    let commitBody: CommitRequest['body'] | undefined
+    const calls: ParallelPutOptions[] = []
+    const base = await listen(async (request, response) => {
+      const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+      const body = await readBody(request)
+      if (request.method === 'POST' && url.pathname === '/api/dsh/build/uploadTicket') {
+        const ticketRequest = JSON.parse(body.toString('utf8')) as TicketRequest['body']
+        const tickets = ticketRequest.artifacts.map((item: TicketItem) => ({
+          kind: item.kind,
+          filename: item.filename,
+          objectKey: `dsh-artifacts/jobs/job-1/win-x64/${item.kind}/${item.filename}`,
+          uploadMethod: 'PUT',
+          uploadUrl: `https://s3.cn-south-1.qiniucs.com/7zy6n9/dsh-artifacts/jobs/job-1/win-x64/${item.kind}/${item.filename}?X-Amz-Signature=test`,
+          uploadHeaders: { 'Content-Type': item.contentType },
+          expiresIn: 14400,
+        }))
+        response.writeHead(200, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ code: 0, msg: '成功', data: { storage: 's3', expiresIn: 14400, tickets } }))
+        return
+      }
+      if (request.method === 'PUT' && url.pathname.startsWith('/put/')) {
+        putCalls++
+        response.writeHead(200)
+        response.end()
+        return
+      }
+      if (request.method === 'POST' && url.pathname === '/api/dsh/build/artifactCommit') {
+        commitBody = JSON.parse(body.toString('utf8')) as CommitRequest['body']
+        response.writeHead(200, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ code: 0, msg: '成功', data: commitBody.artifacts }))
+        return
+      }
+      response.writeHead(404)
+      response.end()
+    })
+
+    const result = await publishArtifacts({
+      artifactDir: dir,
+      apiBase: `${base}/api`,
+      jobId: 'job-1',
+      token: 'job-token',
+      log: () => {},
+      qiniuUpload: {
+        accessKey: 'ak',
+        secretKey: 'sk',
+        bucket: 'blog',
+        zone: 'z2',
+        thresholdBytes: 1,
+        uploader: async (options) => { calls.push(options) },
+      },
+    })
+
+    expect(putCalls).toBe(0)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({
+      file: join(dir, 'setup.exe'),
+      key: 'dsh-artifacts/jobs/job-1/win-x64/installer/setup.exe',
+      bucket: 'blog',
+      zone: 'z2',
+      mimeType: 'application/vnd.microsoft.portable-executable',
+      accessKey: 'ak',
+      secretKey: 'sk',
+      concurrency: 16,
+    })
+    expect(calls[0]?.onProgress).toBeTypeOf('function')
+    expect(commitBody?.artifacts).toHaveLength(1)
+    expect(result).toEqual(commitBody?.artifacts)
+  })
+
+  it('falls back to the ticket presigned PUT when parallel upload fails', async () => {
+    const dir = await tempArtifacts({ 'setup.exe': 'installer-bytes' })
+    let putCalls = 0
+    let commitCalls = 0
+    const base = await listen(async (request, response) => {
+      const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+      const body = await readBody(request)
+      if (request.method === 'POST' && url.pathname === '/api/dsh/build/uploadTicket') {
+        const ticketRequest = JSON.parse(body.toString('utf8')) as TicketRequest['body']
+        const tickets = ticketRequest.artifacts.map((item: TicketItem) => ({
+          kind: item.kind,
+          filename: item.filename,
+          objectKey: `dsh-artifacts/jobs/job-1/win-x64/${item.kind}/${item.filename}`,
+          uploadMethod: 'PUT',
+          uploadUrl: `${base}/put/${item.filename}`,
+          uploadHeaders: { 'Content-Type': item.contentType },
+          expiresIn: 14400,
+        }))
+        response.writeHead(200, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ code: 0, msg: '成功', data: { storage: 's3', expiresIn: 14400, tickets } }))
+        return
+      }
+      if (request.method === 'PUT' && url.pathname.startsWith('/put/')) {
+        putCalls++
+        response.writeHead(200)
+        response.end()
+        return
+      }
+      if (request.method === 'POST' && url.pathname === '/api/dsh/build/artifactCommit') {
+        commitCalls++
+        const commit = JSON.parse(body.toString('utf8')) as CommitRequest['body']
+        response.writeHead(200, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ code: 0, msg: '成功', data: commit.artifacts }))
+        return
+      }
+      response.writeHead(404)
+      response.end()
+    })
+
+    await publishArtifacts({
+      artifactDir: dir,
+      apiBase: `${base}/api`,
+      jobId: 'job-1',
+      token: 'job-token',
+      log: () => {},
+      qiniuUpload: {
+        accessKey: 'ak',
+        secretKey: 'sk',
+        bucket: 'blog',
+        thresholdBytes: 1,
+        uploader: async () => { throw new Error('block upload failed') },
+      },
+    })
+
+    expect(putCalls).toBe(1)
+    expect(commitCalls).toBe(1)
   })
 
   it('fails before upload when the platform rejects the job token', async () => {

@@ -1,8 +1,10 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { desktopCiVersion } from '../scripts/desktop-ci-version.mjs'
 import { desktopBuildVersionPrefix } from '../scripts/desktop-build-version.mjs'
-import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'
+import { createElectronBuilderConfig, writeTenantPublicKeysResource } from '../scripts/electron-builder-config.mjs'
 
 it.each(['nightly', 'stable', 'develop'] as const)('resolves every CI version mode independently of %s', (channel) => {
   const now = new Date('2026-11-03T00:00:00Z')
@@ -52,4 +54,27 @@ it.each(['stable', 'develop', 'nightly'] as const)('accepts a %s prerelease in a
   }, 'win32', 'x64')
   expect(config.extraMetadata).toMatchObject({ version })
   expect(config.publish).toBeNull()
+})
+
+it('embeds a validated tenant public key map as an optional resource', () => {
+  const key = Buffer.alloc(32, 7).toString('base64')
+  const raw = JSON.stringify({ 'tenant-key-1': key })
+  const root = mkdtempSync(join(tmpdir(), 'dsh-tenant-keys-'))
+  try {
+    expect(writeTenantPublicKeysResource({}, { root })).toBeUndefined()
+    const path = writeTenantPublicKeysResource({ DSH_TENANT_PUBLIC_KEYS: raw }, { root })
+    expect(JSON.parse(readFileSync(path!, 'utf8'))).toEqual({ 'tenant-key-1': key })
+    expect(() => writeTenantPublicKeysResource({ DSH_TENANT_PUBLIC_KEYS: '{' }, { root })).toThrow(/valid JSON/u)
+    expect(() => writeTenantPublicKeysResource({ DSH_TENANT_PUBLIC_KEYS: JSON.stringify({ 'tenant-key-1': 'abc' }) }, { root }))
+      .toThrow(/32-byte/u)
+    const config = createElectronBuilderConfig({
+      DSH_DESKTOP_APP_ID: 'com.example.tenant-test', DSH_DESKTOP_UNSIGNED: '1', DSH_TENANT_PUBLIC_KEYS: raw,
+    }, 'linux', 'x64')
+    const resource = config.extraResources.find(item => item.to === 'tenant-public-keys.json')
+    expect(resource).toBeDefined()
+    expect(JSON.parse(readFileSync(resource!.from, 'utf8'))).toEqual({ 'tenant-key-1': key })
+    rmSync(resource!.from, { force: true })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

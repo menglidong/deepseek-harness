@@ -403,13 +403,15 @@ process.send({ type: 'starting', runId: randomUUID() })
       'receiverArgs: process.argv.slice(7), pnpm: process.argv[5], nodeBin: process.argv[6], primaryRuntime: process.argv[4], runtime: process.argv[2]'))
     const primaryRuntime = join(runtime, 'external-primary-runtime')
     const receiverPath = join(runtime, 'Desktop resources', 'frame-forwarding.node')
+    const tenantOverlayPath = join(runtime, 'tenant', 'tenant.cordis.patch.yml')
     const host = new DesktopHostProcess(process.execPath, runtime, runtime, {
-      primaryRuntime, frameReceiverPath: receiverPath, packageManager: { pnpm: join(runtime, 'pnpm.mjs'), nodeBin: join(runtime, 'bin') },
+      primaryRuntime, frameReceiverPath: receiverPath, tenantOverlayPath, packageManager: { pnpm: join(runtime, 'pnpm.mjs'), nodeBin: join(runtime, 'bin') },
     })
     hosts.push(host)
     const { url } = await host.start()
     expect(await (await fetch(url)).json()).toMatchObject({
-      primaryRuntime, pnpm: join(runtime, 'pnpm.mjs'), nodeBin: join(runtime, 'bin'), receiverArgs: ['--frame-receiver-path', receiverPath],
+      primaryRuntime, pnpm: join(runtime, 'pnpm.mjs'), nodeBin: join(runtime, 'bin'),
+      receiverArgs: ['--frame-receiver-path', receiverPath, '--tenant-overlay', tenantOverlayPath],
     })
   })
 

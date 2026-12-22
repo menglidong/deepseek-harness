@@ -25,7 +25,7 @@ export class DesktopUpdateSettings {
    * @param userData - Electron userData, independent of Host and DSH_HOME.
    * @param defaultChannel - Public channel used when the settings contain no selection.
    */
-  constructor(userData: string, private readonly defaultChannel: 'stable' | 'develop' = 'stable') {
+  constructor(userData: string, private readonly defaultChannel: DesktopUpdateChannel = 'stable') {
     this.file = new DesktopSettingsFile(userData)
     this.path = this.file.path
   }

@@ -16,6 +16,12 @@ export type DesktopFeedArch = 'arm64' | 'x64'
 /** Generic server options consumed by electron-updater's GenericProvider. */
 export type GenericProviderConfiguration = ConstructorParameters<typeof GenericProvider>[0]
 
+/** Runtime feed target supplied by a verified tenant profile instead of packaged app-update.yml. */
+export interface DesktopUpdateFeedOverride {
+  readonly url: string
+  readonly channel?: DesktopUpdateChannel
+}
+
 /** Runtime metadata sampled for each feed YAML request. */
 export interface DesktopFeedMetadata {
   readonly configVersion: DesktopUpdateConfigVersion
@@ -116,10 +122,12 @@ export class DesktopUpdateProvider extends GenericProvider {
  * Install DesktopUpdateProvider on an AppUpdater without reading app-update.yml until an active check runs.
  * @param updater - Target AppUpdater whose httpExecutor is already configured.
  * @param readMetadata - Samples current channel, unlock source, and config generation per check.
+ * @param readFeedOverride - Optional verified tenant feed override; when present it replaces the packaged URL and channel.
  */
 export function installDesktopUpdateProvider(
   updater: AppUpdater,
   readMetadata: () => DesktopFeedMetadata,
+  readFeedOverride?: () => DesktopUpdateFeedOverride | undefined,
 ): void {
   // electron-updater declares clientPromise and runtime option construction private on AppUpdater.
   const owner = updater as object as DesktopProviderUpdater
@@ -136,9 +144,48 @@ export function installDesktopUpdateProvider(
     )
   }
   const baseGetUpdateInfoAndProvider = owner.getUpdateInfoAndProvider.bind(owner)
+  if (readFeedOverride === undefined) {
+    owner.getUpdateInfoAndProvider = async () => {
+      await owner.app.whenReady()
+      owner.clientPromise ??= owner.configOnDisk.value.then(create, (error: unknown) => {
+        owner.clientPromise = null
+        throw error
+      })
+      return baseGetUpdateInfoAndProvider()
+    }
+    return
+  }
+  const diskConfig = owner.configOnDisk
+  let configPromise: Promise<DiskPublishConfiguration> | undefined
+  const loadConfig = async (): Promise<DiskPublishConfiguration> => {
+    const override = readFeedOverride()
+    if (override === undefined) return diskConfig.value
+    let disk: DiskPublishConfiguration = null
+    try {
+      disk = await diskConfig.value
+    } catch {
+      // A tenant override can supply the complete feed without a packaged app-update.yml.
+    }
+    const base = disk !== null && typeof disk === 'object' && !Array.isArray(disk)
+      ? disk as Record<string, unknown>
+      : {}
+    return {
+      ...base,
+      provider: 'generic',
+      url: override.url,
+      ...(override.channel === undefined ? {} : { channel: override.channel }),
+    }
+  }
+  const getConfig = (): Promise<DiskPublishConfiguration> => configPromise ??= loadConfig()
+  const feedConfig = {
+    get value(): Promise<DiskPublishConfiguration> {
+      return getConfig()
+    },
+  }
+  Object.defineProperty(owner, 'configOnDisk', { configurable: true, enumerable: true, get: () => feedConfig })
   owner.getUpdateInfoAndProvider = async () => {
     await owner.app.whenReady()
-    owner.clientPromise ??= owner.configOnDisk.value.then(create, (error: unknown) => {
+    owner.clientPromise ??= getConfig().then(create, (error: unknown) => {
       owner.clientPromise = null
       throw error
     })

@@ -7,7 +7,7 @@ import electronUpdater, { type AppUpdater, type ProgressInfo, type UpdateInfo, t
 import { gt, valid } from 'semver'
 import type { DesktopUpdateState } from './ipc.ts'
 import { DesktopUpdateHttpExecutor } from './updates/electron-updater/http-executor.ts'
-import { installDesktopUpdateProvider } from './updates/electron-updater/provider.ts'
+import { installDesktopUpdateProvider, type DesktopUpdateFeedOverride } from './updates/electron-updater/provider.ts'
 import { DesktopUpdatePreparationError, downloadFailureDetails } from './update-error.ts'
 import type { DesktopUpdateChannel } from './update-channel.ts'
 import type { DesktopUpdateConfigVersion } from './update-settings.ts'
@@ -59,6 +59,7 @@ export class DesktopUpdateCoordinator {
    * @param channel - Initial runtime channel; omitted test/local callers retain nightly.
    * @param discard - Clears settled library targets and platform resources before another channel is used.
    * @param feedState - Samples current settings config generation, unlock status, and bundled dsh version for feed headers.
+   * @param feedOverride - Verified tenant feed override; when present it replaces the packaged app-update.yml target.
    */
   constructor(
     private readonly publish: (state: DesktopUpdateState) => DesktopUpdateState,
@@ -74,6 +75,7 @@ export class DesktopUpdateCoordinator {
       readonly unlocked: boolean
       readonly bundledDshVersion?: string
     },
+    private readonly feedOverride?: () => DesktopUpdateFeedOverride | undefined,
   ) {
     if (updater === autoUpdater) {
       // electron-updater omits this internal transport property from its public declarations.
@@ -93,7 +95,7 @@ export class DesktopUpdateCoordinator {
           clientVersion,
           bundledDshVersion: state?.bundledDshVersion ?? clientVersion,
         }
-      })
+      }, this.feedOverride)
     }
     this.updater.autoDownload = false
     this.updater.autoInstallOnAppQuit = false

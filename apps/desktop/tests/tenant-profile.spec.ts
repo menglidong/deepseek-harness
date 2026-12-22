@@ -1,0 +1,232 @@
+import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  defaultTenantProfilePaths,
+  loadDesktopTenantProfile,
+  parseTenantPublicKeys,
+  resolveTenantUpdateTarget,
+  verifyTenantProfileBundle,
+} from '../src/tenant-profile.ts'
+
+const BASE_VERSION = '0.3.0-rc.4-base.2'
+const roots: string[] = []
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+})
+
+function tempDir(prefix: string): string {
+  const root = mkdtempSync(join(tmpdir(), prefix))
+  roots.push(root)
+  return root
+}
+
+function keyPair(): { privateKey: KeyObject; publicBase64: string } {
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+  const jwk = publicKey.export({ format: 'jwk' }) as { x?: string }
+  const raw = Buffer.from(jwk.x ?? '', 'base64url')
+  if (raw.length !== 32) throw new Error('unexpected Ed25519 public key length')
+  return { privateKey, publicBase64: raw.toString('base64') }
+}
+
+function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    projectKey: 'acme',
+    tenantId: '1001',
+    projectNo: 'ACME',
+    configVersion: 2,
+    configHash: 'a'.repeat(64),
+    baseCompatRange: '*',
+    brand: {
+      productName: 'Acme 助手',
+      companyName: 'Acme 公司',
+      appId: 'com.acme.harness',
+      copyright: 'Copyright © 2026 Acme',
+      protocol: { name: 'Acme', scheme: 'dsh' },
+      dataDirs: { dshHomeDirName: '.acme', agentsHomeDirName: '.acme-agents' },
+      links: { website: 'https://www.acme.com', docs: '', feedback: '' },
+    },
+    runtime: {
+      origin: 'https://dsh.acme.com',
+      baseURL: 'https://dsh.acme.com/anthropic',
+      apiKeyRoute: true,
+      apiKeyModels: ['deepseek-flash'],
+      customProvider: false,
+      telemetry: { disabled: true, endpoint: '' },
+      webTools: 'disabled',
+    },
+    distribution: {
+      mode: 'self-hosted',
+      channel: 'stable',
+      feedProjectKey: 'acme',
+      policy: { forceVersion: null, title: '', detail: '' },
+    },
+    plugins: { mode: 'builtin', marketBundle: 'disabled', officialCatalog: 'keep' },
+    files: ['tenant-profile.json', 'tenant.cordis.patch.yml'],
+    ...overrides,
+  }
+}
+
+function signedBundle(
+  privateKey: KeyObject,
+  manifestValue: unknown = manifest(),
+  options: { keyId?: string; overlay?: string } = {},
+): { bundle: string; payloadJson: string; signature: string; sha256: string } {
+  const payload = {
+    'tenant-profile.json': JSON.stringify(manifestValue, null, 2),
+    'tenant.cordis.patch.yml': options.overlay ?? '# generated overlay\n- id: llm-deepseek\n  disabled: true\n',
+  }
+  const payloadJson = JSON.stringify(payload, null, 2)
+  const digest = createHash('sha256').update(payloadJson, 'utf8').digest()
+  const sha256 = digest.toString('hex')
+  const signature = `ed25519:${options.keyId ?? 'test-key'}:${sign(null, digest, privateKey).toString('base64')}`
+  return {
+    bundle: JSON.stringify({ schemaVersion: 1, algorithm: 'ed25519', sha256, signature, payloadJson }, null, 2),
+    payloadJson,
+    signature,
+    sha256,
+  }
+}
+
+describe('desktop tenant profile', () => {
+  it('loads a signed profile from the packaged resource key map and derives update endpoints', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const profileDir = tempDir('dsh-tenant-profile-')
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    writeFileSync(join(profileDir, 'acme.json'), signedBundle(privateKey).bundle)
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    const loaded = loadDesktopTenantProfile({
+      env: { DSH_TENANT_PROFILE: join(profileDir, 'acme.json') },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'win32',
+      arch: 'x64',
+    })
+    expect(loaded).toBeDefined()
+    expect(loaded?.manifest.projectKey).toBe('acme')
+    expect(loaded?.manifest.runtime.origin).toBe('https://dsh.acme.com')
+    expect(loaded?.update).toEqual({
+      enabled: true,
+      feedUrl: 'https://dsh.acme.com/dsh-desk/feeds/win-x64/',
+      channel: 'stable',
+      policyOrigin: 'https://dsh.acme.com',
+    })
+    expect(loaded?.profilePath).toBe(join(profileDir, 'acme.json'))
+    expect(readFileSync(loaded!.overlayPath, 'utf8')).toContain('- id: llm-deepseek')
+  })
+
+  it('uses distribution.feedOrigin for the feed while keeping policy on the runtime origin', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const profileDir = tempDir('dsh-tenant-profile-')
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    const bundle = signedBundle(privateKey, manifest({
+      distribution: {
+        mode: 'public-feed',
+        channel: 'nightly',
+        feedProjectKey: 'acme',
+        feedOrigin: 'https://cdn.acme.com',
+        policy: { forceVersion: null, title: '', detail: '' },
+      },
+    }))
+    writeFileSync(join(profileDir, 'tenant-profile.json'), bundle.bundle)
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    const loaded = loadDesktopTenantProfile({
+      env: { DSH_TENANT_PROFILE: profileDir },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'darwin',
+      arch: 'arm64',
+    })
+    expect(loaded?.update).toEqual({
+      enabled: true,
+      feedUrl: 'https://cdn.acme.com/dsh-desk/feeds/mac-arm64/',
+      channel: 'nightly',
+      policyOrigin: 'https://dsh.acme.com',
+    })
+  })
+
+  it('disables updates for offline distribution profiles', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const profileDir = tempDir('dsh-tenant-profile-')
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    const bundle = signedBundle(privateKey, manifest({
+      distribution: { mode: 'offline', channel: 'stable', policy: { forceVersion: null, title: '', detail: '' } },
+    }))
+    writeFileSync(join(profileDir, 'tenant-profile.json'), bundle.bundle)
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    const loaded = loadDesktopTenantProfile({
+      env: { DSH_TENANT_PROFILE: profileDir },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'win32',
+      arch: 'x64',
+    })
+    expect(loaded?.update).toEqual({ enabled: false, channel: 'stable' })
+  })
+
+  it('keeps legacy bases without embedded tenant keys running', () => {
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    expect(loadDesktopTenantProfile({
+      env: {}, resourcesPath: resources, userDataPath: userData, appVersion: BASE_VERSION, packaged: true, platform: 'win32', arch: 'x64',
+    })).toBeUndefined()
+  })
+
+  it('refuses a missing profile when tenant verification keys are embedded', () => {
+    const { publicBase64 } = keyPair()
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    expect(() => loadDesktopTenantProfile({
+      env: {}, resourcesPath: resources, userDataPath: userData, appVersion: BASE_VERSION, packaged: true, platform: 'win32', arch: 'x64',
+    })).toThrow(/required/u)
+  })
+
+  it('rejects tampered payloads, untrusted keys, incompatible versions, and undeclared fields', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const keys = new Map([['test-key', parseTenantPublicKeys(JSON.stringify({ 'test-key': publicBase64 })).get('test-key')!]])
+    const good = signedBundle(privateKey)
+    expect(verifyTenantProfileBundle(good.bundle, keys, BASE_VERSION).manifest.projectKey).toBe('acme')
+
+    const tampered = JSON.stringify({ ...JSON.parse(good.bundle), payloadJson: good.payloadJson.replace('Acme', 'Evil') })
+    expect(() => verifyTenantProfileBundle(tampered, keys, BASE_VERSION)).toThrow(/digest/u)
+
+    const other = keyPair()
+    const otherKeys = parseTenantPublicKeys(JSON.stringify({ 'test-key': other.publicBase64 }))
+    expect(() => verifyTenantProfileBundle(good.bundle, otherKeys, BASE_VERSION)).toThrow(/verification failed/u)
+
+    const incompatible = signedBundle(privateKey, manifest({ baseCompatRange: '>=0.4.0' }))
+    expect(() => verifyTenantProfileBundle(incompatible.bundle, keys, BASE_VERSION)).toThrow(/requires base version/u)
+
+    const undeclared = signedBundle(privateKey, { ...manifest(), script: 'evil' })
+    expect(() => verifyTenantProfileBundle(undeclared.bundle, keys, BASE_VERSION)).toThrow(/unsupported tenant-profile\.json field/u)
+
+    const unknownKey = signedBundle(privateKey, manifest(), { keyId: 'other-key' })
+    expect(() => verifyTenantProfileBundle(unknownKey.bundle, keys, BASE_VERSION)).toThrow(/no trusted public key/u)
+  })
+
+  it('maps supported platforms and exposes stable profile paths', () => {
+    expect(resolveTenantUpdateTarget('win32', 'x64')).toBe('win-x64')
+    expect(resolveTenantUpdateTarget('darwin', 'arm64')).toBe('mac-arm64')
+    expect(resolveTenantUpdateTarget('linux', 'x64')).toBe('linux-x64')
+    expect(() => resolveTenantUpdateTarget('freebsd', 'x64')).toThrow(/unsupported target/u)
+    expect(defaultTenantProfilePaths({ ProgramData: 'D:\\ProgramData', APPDATA: 'C:\\Users\\me\\AppData\\Roaming' }, 'win32')[0])
+      .toBe('D:\\ProgramData\\DSH\\tenant-profile.json')
+    const root = tempDir('dsh-tenant-paths-')
+    mkdirSync(join(root, 'DSH'), { recursive: true })
+    expect(defaultTenantProfilePaths({ ProgramData: root, APPDATA: root }, 'win32').some(path => path.endsWith('tenant-profile.json'))).toBe(true)
+  })
+})

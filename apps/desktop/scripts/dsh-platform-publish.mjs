@@ -14,9 +14,11 @@ import { createReadStream, openAsBlob } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parallelPut } from './parallel-upload-qiniu.mjs'
 
 const FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$/u
 const API_TIMEOUT_MS = 60_000
+const PARALLEL_THRESHOLD_BYTES = 32 * 1024 * 1024
 
 /** Classify a artifact filename into the platform `kind` whitelist (mirrors artifact.ClassifyKind). */
 export function classifyKind(filename) {
@@ -113,9 +115,41 @@ async function uploadOne(fetchImpl, file, ticket) {
   throw new Error(`不支持的上传方式 ${method} (${file.filename})`)
 }
 
+async function uploadParallelOrFallback(fetchImpl, file, ticket, qiniu, log) {
+  const threshold = qiniu.thresholdBytes ?? PARALLEL_THRESHOLD_BYTES
+  if (file.size < threshold) return uploadOne(fetchImpl, file, ticket)
+  const bucket = qiniu.bucket ?? ''
+  if (bucket === '') {
+    log(`dsh-platform-publish: parallel upload skipped (QINIU_BUCKET missing) ${file.filename}`)
+    return uploadOne(fetchImpl, file, ticket)
+  }
+  try {
+    log(`dsh-platform-publish: parallel multipart upload ${file.filename} (${file.size} bytes, bucket=${bucket})`)
+    await (qiniu.uploader ?? parallelPut)({
+      file: file.path,
+      key: ticket.objectKey,
+      bucket,
+      zone: qiniu.zone ?? 'z2',
+      mimeType: file.contentType,
+      accessKey: qiniu.accessKey,
+      secretKey: qiniu.secretKey,
+      concurrency: qiniu.concurrency ?? 16,
+      expiresSeconds: qiniu.expiresSeconds ?? (Number.isSafeInteger(ticket.expiresIn) && ticket.expiresIn > 0 ? ticket.expiresIn : 14_400),
+      upDomain: qiniu.upDomain,
+      onProgress: (done, total) => {
+        if (done === total || done % 10 === 0) log(`dsh-platform-publish: ${file.filename} ${done}/${total} blocks`)
+      },
+    })
+    return
+  } catch (error) {
+    log(`dsh-platform-publish: parallel upload failed (${error instanceof Error ? error.message : String(error)}); falling back to single PUT`)
+    return uploadOne(fetchImpl, file, ticket)
+  }
+}
+
 /**
  * Publish every top-level file in `artifactDir` to the DSH platform.
- * @param {{ artifactDir: string, apiBase: string, jobId: string, token: string, fetchImpl?: typeof fetch, log?: (line: string) => void }} options
+ * @param {{ artifactDir: string, apiBase: string, jobId: string, token: string, fetchImpl?: typeof fetch, log?: (line: string) => void, qiniuUpload?: { accessKey: string, secretKey: string, bucket?: string, zone?: string, concurrency?: number, expiresSeconds?: number, upDomain?: string, thresholdBytes?: number, uploader?: typeof parallelPut } }} options
  * @returns {Promise<Array<{ kind: string, filename: string, objectKey: string, size: number, sha256: string }>>}
  */
 export async function publishArtifacts(options) {
@@ -185,7 +219,11 @@ export async function publishArtifacts(options) {
       throw new Error(`直传凭证与产物不匹配: ${file.filename}`)
     }
     log(`dsh-platform-publish: uploading ${file.filename} kind=${file.kind} size=${file.size}`)
-    await uploadOne(fetchImpl, file, ticket)
+    if (options.qiniuUpload !== undefined) {
+      await uploadParallelOrFallback(fetchImpl, file, ticket, options.qiniuUpload, log)
+    } else {
+      await uploadOne(fetchImpl, file, ticket)
+    }
     log(`dsh-platform-publish: uploaded ${file.filename} -> ${ticket.objectKey}`)
     commitItems.push({
       kind: file.kind,
@@ -207,11 +245,24 @@ export async function publishArtifacts(options) {
 async function main() {
   const artifactDir = process.argv[2]
   if (!artifactDir) throw new Error('usage: node dsh-platform-publish.mjs <artifact-dir>')
+  const qiniuAccessKey = process.env.QINIU_ACCESS_KEY?.trim() ?? ''
+  const qiniuSecretKey = process.env.QINIU_SECRET_KEY?.trim() ?? ''
+  const qiniuBucket = process.env.QINIU_BUCKET?.trim() ?? ''
+  const qiniuUpload = qiniuAccessKey !== '' && qiniuSecretKey !== '' && qiniuBucket !== ''
+    ? {
+        accessKey: qiniuAccessKey,
+        secretKey: qiniuSecretKey,
+        bucket: qiniuBucket,
+        zone: process.env.QINIU_ZONE?.trim() || 'z2',
+        concurrency: Number(process.env.QINIU_UPLOAD_CONCURRENCY?.trim() || 16),
+      }
+    : undefined
   await publishArtifacts({
     artifactDir,
     apiBase: process.env.DSH_PLATFORM_API_BASE ?? '',
     jobId: process.env.DSH_JOB_ID ?? '',
     token: process.env.DSH_BUILD_TOKEN ?? '',
+    qiniuUpload,
   })
 }
 

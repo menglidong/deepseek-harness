@@ -290,6 +290,7 @@ jobs:
         env:
           ELECTRON_BUILDER_CACHE: ${{ runner.temp }}/electron-builder-cache
           DSH_PLATFORM_BUILD_VERSION: ${{ inputs.version }}
+          DSH_TENANT_PUBLIC_KEYS: ${{ secrets.DSH_TENANT_PUBLIC_KEYS }}
         run: |
           if (-not [string]::IsNullOrWhiteSpace($env:DSH_PLATFORM_BUILD_VERSION)) {
             pnpm run package:desktop:win:x64:unsigned -- --build-version $env:DSH_PLATFORM_BUILD_VERSION
@@ -498,6 +499,11 @@ jobs:
           DSH_PLATFORM_API_BASE: ${{ inputs.platform_api_base }}
           DSH_JOB_ID: ${{ inputs.dsh_job_id }}
           DSH_BUILD_TOKEN: ${{ inputs.artifact_upload_token }}
+          QINIU_ACCESS_KEY: ${{ secrets.ACCESS_KEY }}
+          QINIU_SECRET_KEY: ${{ secrets.SECRET_KEY }}
+          QINIU_BUCKET: ${{ secrets.BUCKET_NAME }}
+          QINIU_ZONE: z2
+          QINIU_UPLOAD_CONCURRENCY: '16'
         run: node apps/desktop/scripts/dsh-platform-publish.mjs apps/desktop/.desktop-build/dsh-platform/out
 
       - name: Upload artifact (DSH platform server-download)

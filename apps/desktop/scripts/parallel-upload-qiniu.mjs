@@ -15,14 +15,13 @@
  *        body: "ctx0,ctx1,...,ctxN-1" (file order)  ->  200 {hash, key}
  *
  * As a module:  import { parallelPut } from './parallel-upload-qiniu.mjs'
- * As a CLI:     node parallel-upload-qiniu.mjs <file> <object-key> <qiniu-module-dir> [mimeType]
+ * As a CLI:     node parallel-upload-qiniu.mjs <file> <object-key> [mimeType]
  *   with env QINIU_ACCESS_KEY, QINIU_SECRET_KEY, QINIU_BUCKET, QINIU_ZONE (z0|z1|z2, default z2),
  *   QINIU_UPLOAD_CONCURRENCY (default 16).
  */
-import { createRequire } from 'node:module'
+import { createHmac } from 'node:crypto'
 import { open, stat } from 'node:fs/promises'
 import { crc32 } from 'node:zlib'
-import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const BLOCK_SIZE = 4 * 1024 * 1024
@@ -40,6 +39,20 @@ const UP_HOSTS = {
 function urlsafeB64(str) {
   // Identical to the SDK's util.urlsafeBase64Encode: replace URL-unsafe chars, KEEP padding.
   return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_')
+}
+
+/**
+ * Build a Qiniu UpToken for one object key without the qiniu SDK.
+ * @param {{ accessKey: string, secretKey: string, bucket: string, key: string, expiresSeconds?: number }} options
+ * @returns {string} UpToken value suitable for the Authorization header.
+ */
+export function qiniuUploadToken({ accessKey, secretKey, bucket, key, expiresSeconds = 3600 }) {
+  const policy = urlsafeB64(JSON.stringify({
+    scope: `${bucket}:${key}`,
+    deadline: Math.floor(Date.now() / 1000) + expiresSeconds,
+  }))
+  const sign = createHmac('sha1', secretKey).update(policy).digest('base64').replace(/\+/g, '-').replace(/\//g, '_')
+  return `${accessKey}:${sign}:${policy}`
 }
 
 function backoffMs(attempt) {
@@ -68,21 +81,19 @@ async function postJson(url, body, headers) {
  * @param {string} opts.bucket bucket name
  * @param {string} opts.zone z0|z1|z2|na0|as0
  * @param {string} opts.mimeType
- * @param {any} opts.qiniu the required 'qiniu' module (for Mac/PutPolicy)
  * @param {string} opts.accessKey
  * @param {string} opts.secretKey
  * @param {number} [opts.concurrency=16]
+ * @param {number} [opts.expiresSeconds=3600]
  * @param {string} [opts.upDomain] override the upload host (tests)
  * @param {(done:number,total:number)=>void} [opts.onProgress]
  */
 export async function parallelPut({
-  file, key, bucket, zone, mimeType, qiniu, accessKey, secretKey,
-  concurrency = 16, upDomain, onProgress = () => {},
+  file, key, bucket, zone, mimeType, accessKey, secretKey,
+  concurrency = 16, expiresSeconds = 3600, upDomain, onProgress = () => {},
 }) {
   upDomain = upDomain ?? `https://${UP_HOSTS[zone] ?? UP_HOSTS.z2}`
-  const mac = new qiniu.auth.digest.Mac(accessKey, secretKey)
-  const policy = new qiniu.rs.PutPolicy({ scope: `${bucket}:${key}`, expires: 3600 })
-  const token = policy.uploadToken(mac)
+  const token = qiniuUploadToken({ accessKey, secretKey, bucket, key, expiresSeconds })
   const headers = {
     Authorization: `UpToken ${token}`,
     'Content-Type': 'application/octet-stream',
@@ -148,7 +159,7 @@ export async function parallelPut({
       }
     }
     if (mk.key !== key) throw new Error(`mkfile returned key ${JSON.stringify(mk.key)}, expected ${key}`)
-    const secs = Math.round((Date.now() - t0) / 100)
+    const secs = Math.round((Date.now() - t0) / 1000)
     console.log(`parallel-upload: ${key} ${size} bytes in ${total} blocks (${secs}s, hash=${mk.hash})`)
   } finally {
     await fd.close()
@@ -156,14 +167,12 @@ export async function parallelPut({
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [file, key, modDir] = process.argv.slice(2)
-  if (!file || !key || !modDir) {
-    console.error('usage: node parallel-upload-qiniu.mjs <file> <object-key> <qiniu-module-dir> [mimeType]')
+  const [file, key] = process.argv.slice(2)
+  if (!file || !key) {
+    console.error('usage: node parallel-upload-qiniu.mjs <file> <object-key>')
     process.exit(2)
   }
-  const requireQiniu = createRequire(join(modDir, 'noop.js'))
-  const qiniu = requireQiniu('qiniu')
-  const mimeType = process.argv[5] ?? 'application/octet-stream'
+  const mimeType = process.argv[4] ?? 'application/octet-stream'
   const zone = process.env.QINIU_ZONE?.trim() || 'z2'
   await parallelPut({
     file,
@@ -171,7 +180,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     bucket: process.env.QINIU_BUCKET,
     zone,
     mimeType,
-    qiniu,
     accessKey: process.env.QINIU_ACCESS_KEY,
     secretKey: process.env.QINIU_SECRET_KEY,
     concurrency: Number(process.env.QINIU_UPLOAD_CONCURRENCY?.trim() || 16),

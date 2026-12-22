@@ -134,4 +134,64 @@ describe('desktop feed metadata headers', () => {
       'x-client-device-id': 'device-uuid-1',
     })
   })
+
+  it('prefers a verified tenant feed override while preserving packaged cache settings', async () => {
+    const captured: RequestOptions[] = []
+    const executor = {
+      request: vi.fn(async (options: RequestOptions) => {
+        captured.push(options)
+        return 'version: 0.2.3-rc.2\nfiles:\n  - url: app.exe\n    sha512: ZmFrZQ==\n    size: 4\n'
+      }),
+    } as object as ElectronHttpExecutor
+    const metadata: DesktopFeedMetadata = {
+      configVersion: '1',
+      channel: 'nightly',
+      channelSource: 'default',
+      clientVersion: '0.2.3-rc.1',
+      bundledDshVersion: '0.2.3-rc.1',
+      platform: 'win32',
+      arch: 'x64',
+    }
+    const updater = {
+      channel: 'nightly',
+      isAddNoCacheQuery: true,
+      app: { whenReady: async () => {} },
+      clientPromise: null as Promise<DesktopUpdateProvider> | null,
+      configOnDisk: {
+        value: Promise.resolve({
+          provider: 'generic' as const,
+          url: 'https://fallback.example.com/feeds/win-x64/',
+          channel: 'stable',
+          updaterCacheDirName: 'deepseek-harness-updater',
+        }),
+      },
+      stagingUserIdPromise: { value: Promise.resolve('device-uuid-2') },
+      createProviderRuntimeOptions: () => ({ isUseMultipleRangeRequest: true, platform: 'win32' as const, executor }),
+      async getUpdateInfoAndProvider() {
+        const provider = await this.clientPromise
+        if (provider === null) throw new Error('missing provider')
+        provider.setRequestHeaders({ 'x-user-staging-id': 'device-uuid-2' })
+        return { info: await provider.getLatestVersion(), provider }
+      },
+    }
+    installDesktopUpdateProvider(updater as object as AppUpdater, () => metadata, () => ({
+      url: 'https://tenant.example.com/dsh-desk/feeds/win-x64/',
+      channel: 'nightly',
+    }))
+    const result = await updater.getUpdateInfoAndProvider()
+    expect(result.info.version).toBe('0.2.3-rc.2')
+    expect(captured[0]?.hostname).toBe('tenant.example.com')
+    expect(captured[0]?.path).toMatch(/^\/dsh-desk\/feeds\/win-x64\/nightly\.yml\?/u)
+    expect(captured[0]?.headers).toMatchObject({
+      'x-client-update-channel': 'nightly',
+      'x-client-platform': 'desktop-win',
+      'x-client-arch': 'x64',
+    })
+    await expect(updater.configOnDisk.value).resolves.toMatchObject({
+      updaterCacheDirName: 'deepseek-harness-updater',
+      provider: 'generic',
+      url: 'https://tenant.example.com/dsh-desk/feeds/win-x64/',
+      channel: 'nightly',
+    })
+  })
 })
