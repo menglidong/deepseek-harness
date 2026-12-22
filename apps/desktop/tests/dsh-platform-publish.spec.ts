@@ -154,7 +154,7 @@ describe('dsh platform publish', () => {
 
   it('builds a Qiniu upload token scoped to the object key', () => {
     const token = qiniuUploadToken({ accessKey: 'ak', secretKey: 'sk', bucket: 'blog', key: 'dsh-artifacts/a/b.exe', expiresSeconds: 3600 })
-    const [accessKey, sign, policy] = token.split(':')
+    const [accessKey, sign, policy = ''] = token.split(':')
     expect(accessKey).toBe('ak')
     const decoded = JSON.parse(Buffer.from(policy.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')) as { scope: string; deadline: number }
     expect(decoded.scope).toBe('blog:dsh-artifacts/a/b.exe')

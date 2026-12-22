@@ -12,7 +12,7 @@ export interface DesktopElectronBuilderConfig {
   readonly files: readonly [...string[], { readonly from: string, readonly to: 'dsh', readonly filter: readonly ['**/*'] }, { readonly from: string, readonly to: 'dsh/node_modules', readonly filter: readonly ['**/*'] }]
   readonly extraMetadata: { readonly dshDesktopAppId: string }
   readonly asarUnpack: readonly string[]
-  readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'icon.png' | 'tray.ico' }[]
+  readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'tenant-public-keys.json' | 'icon.png' | 'tray.ico' }[]
   readonly mac: {
     readonly extendInfo: {
       readonly CFBundleLocalizations: readonly string[]
@@ -54,6 +54,11 @@ export interface DesktopElectronBuilderConfig {
   readonly artifactBuildCompleted: (artifact: { readonly file: string }) => Promise<void> | undefined
   readonly publish: readonly [{ readonly provider: 'generic', readonly url: string }] | null
 }
+
+export function writeTenantPublicKeysResource(
+  env: NodeJS.ProcessEnv,
+  buildPaths: { readonly root: string },
+): string | undefined
 
 /**
  * Create electron-builder configuration from one release environment.
