@@ -8,6 +8,7 @@ import { satisfies, valid, validRange } from 'semver'
 import type { DesktopUpdateChannel } from './update-channel.ts'
 
 const REQUIRED_FILES = ['tenant-profile.json', 'tenant.cordis.patch.yml'] as const
+const TENANT_PROFILE_DIR_NAME = 'mldong-dsh'
 const KEY_ID_RE = /^[A-Za-z0-9._-]{1,64}$/u
 const PROJECT_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/u
 const FILE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/u
@@ -533,20 +534,20 @@ export function defaultTenantProfilePaths(
     const programData = env.ProgramData ?? env.PROGRAMDATA ?? 'C:\\ProgramData'
     const appData = env.APPDATA ?? join(home, 'AppData', 'Roaming')
     return [
-      join(programData, 'DSH', 'tenant-profile.json'),
-      join(appData, 'DSH', 'tenant-profile.json'),
+      join(programData, TENANT_PROFILE_DIR_NAME, 'tenant-profile.json'),
+      join(appData, TENANT_PROFILE_DIR_NAME, 'tenant-profile.json'),
     ]
   }
   if (platform === 'darwin') {
     return [
-      '/Library/Application Support/DSH/tenant-profile.json',
-      join(home, 'Library', 'Application Support', 'DSH', 'tenant-profile.json'),
+      `/Library/Application Support/${TENANT_PROFILE_DIR_NAME}/tenant-profile.json`,
+      join(home, 'Library', 'Application Support', TENANT_PROFILE_DIR_NAME, 'tenant-profile.json'),
     ]
   }
   const configHome = env.XDG_CONFIG_HOME ?? join(home, '.config')
   return [
-    '/etc/dsh/tenant-profile.json',
-    join(configHome, 'dsh', 'tenant-profile.json'),
+    `/etc/${TENANT_PROFILE_DIR_NAME}/tenant-profile.json`,
+    join(configHome, TENANT_PROFILE_DIR_NAME, 'tenant-profile.json'),
   ]
 }
 
