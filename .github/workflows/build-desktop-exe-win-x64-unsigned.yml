@@ -1,4 +1,5 @@
-# Build the unsigned Windows x64 desktop installer (NSIS .exe) for local use.
+# Build the unsigned Windows x64 desktop installer (NSIS .exe) for local use
+# and for DSH platform `workflow_dispatch` jobs.
 #
 # The desktop packaging script (apps/desktop/scripts/package-target.ts) refuses
 # to build win-x64 off a Windows x64 host, so no existing workflow produces this
@@ -9,24 +10,70 @@
 # the native NSIS installer helper in beforeBuild.
 name: Build desktop exe (win-x64 unsigned)
 
+run-name: ${{ inputs.dsh_job_id != '' && format('DSH build {0} ({1} {2})', inputs.dsh_job_id, inputs.job_type, inputs.target) || format('Build desktop exe (win-x64 unsigned) run #{0}', github.run_number) }}
+
 on:
   workflow_dispatch:
     inputs:
       publish_qiniu:
-        description: 'Publish installer + update feed to Qiniu CDN'
+        description: 'Legacy manual run: publish installer + update feed to Qiniu CDN'
         type: boolean
         default: true
       upload_artifact:
-        description: 'Upload unsigned artifacts to GitHub Actions artifact storage'
+        description: 'Legacy manual run: upload artifacts to GitHub Actions artifact storage'
         type: boolean
         default: true
+      dsh_job_id:
+        description: 'DSH platform build job id (leave empty for legacy manual run)'
+        type: string
+        default: ''
+      job_type:
+        description: 'DSH platform job type (base_release; branded_repack pending)'
+        type: string
+        default: ''
+      version:
+        description: 'DSH platform build version (<dshVersion>-base.<baseRev>)'
+        type: string
+        default: ''
+      base_commit:
+        description: 'DSH platform base commit to build'
+        type: string
+        default: ''
+      target:
+        description: 'DSH platform target (win-x64 only)'
+        type: string
+        default: ''
+      channel:
+        description: 'DSH platform update channel'
+        type: string
+        default: ''
+      distribution:
+        description: 'DSH platform distribution mode (offline/public-feed/self-hosted)'
+        type: string
+        default: ''
+      tenant_bundle_b64:
+        description: 'DSH platform tenant bundle JSON (base64)'
+        type: string
+        default: ''
+      artifact_ingest:
+        description: 'DSH platform artifact ingest mode (server-download | runner-push)'
+        type: string
+        default: ''
+      artifact_upload_token:
+        description: 'DSH platform job-scoped artifact upload token'
+        type: string
+        default: ''
+      platform_api_base:
+        description: 'DSH platform API base URL (runner-push only)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}${{ inputs.dsh_job_id != '' && format('-job-{0}', inputs.dsh_job_id) || '' }}
+  cancel-in-progress: ${{ inputs.dsh_job_id == '' }}
 
 env:
   PRIMARY_NODE_VERSION: '24'
@@ -35,7 +82,7 @@ env:
   # uploads dsh-desk/feeds/win-x64/nightly.yml. Since 0.2.3 the packaged
   # app-update.yml channel comes from resolveDesktopUpdateChannel(env)
   # (default "stable"), so it must be pinned here (0.1.7 hardcoded nightly).
-  DSH_DESKTOP_UPDATE_CHANNEL: 'nightly'
+  DSH_DESKTOP_UPDATE_CHANNEL: ${{ inputs.channel != '' && inputs.channel || 'nightly' }}
   # MSVC 14.52 (VS 18 on windows-2025) turns the deprecated
   # <experimental/coroutine> header -- pulled in by the C++/WinRT headers of
   # the app-cast helper -- into hard error STL1011. cl.exe honours CL env
@@ -50,8 +97,52 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.base_commit || github.sha }}
           persist-credentials: false
           clean: true
+
+      - name: Validate DSH platform dispatch inputs
+        shell: pwsh
+        env:
+          DSH_JOB_ID: ${{ inputs.dsh_job_id }}
+          DSH_JOB_TYPE: ${{ inputs.job_type }}
+          DSH_TARGET: ${{ inputs.target }}
+          DSH_VERSION: ${{ inputs.version }}
+          DSH_ARTIFACT_INGEST: ${{ inputs.artifact_ingest }}
+          DSH_ARTIFACT_UPLOAD_TOKEN: ${{ inputs.artifact_upload_token }}
+          DSH_PLATFORM_API_BASE: ${{ inputs.platform_api_base }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:DSH_JOB_ID)) {
+            Write-Host 'legacy manual run (no dsh_job_id)'
+            exit 0
+          }
+          if ($env:DSH_JOB_TYPE -notin @('base_release', 'branded_repack')) {
+            throw "DSH platform dispatch: unsupported job_type '$($env:DSH_JOB_TYPE)'"
+          }
+          if ([string]::IsNullOrWhiteSpace($env:DSH_VERSION)) {
+            throw 'DSH platform dispatch: version is required'
+          }
+          if (-not [string]::IsNullOrWhiteSpace($env:DSH_TARGET) -and $env:DSH_TARGET -ne 'win-x64') {
+            throw "DSH platform dispatch: this workflow only builds win-x64, got '$($env:DSH_TARGET)'"
+          }
+          if ($env:DSH_ARTIFACT_INGEST -notin @('server-download', 'runner-push')) {
+            throw "DSH platform dispatch: unsupported artifact_ingest '$($env:DSH_ARTIFACT_INGEST)'"
+          }
+          if ($env:DSH_ARTIFACT_INGEST -eq 'runner-push') {
+            if ([string]::IsNullOrWhiteSpace($env:DSH_ARTIFACT_UPLOAD_TOKEN)) {
+              throw 'DSH platform dispatch: runner-push requires artifact_upload_token'
+            }
+            if ([string]::IsNullOrWhiteSpace($env:DSH_PLATFORM_API_BASE)) {
+              throw 'DSH platform dispatch: runner-push requires platform_api_base'
+            }
+          }
+          # branded_repack needs the base tenant loader and repack hooks first; fail instead of shipping an unbranded installer.
+          if ($env:DSH_JOB_TYPE -eq 'branded_repack') {
+            throw 'DSH platform dispatch: branded_repack is not supported by this win-x64 base build workflow yet; use base_release'
+          }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value 'DSH_DESKTOP_ALLOW_PLATFORM_VERSION=1'
+          Write-Host "platform dispatch validated: job=$($env:DSH_JOB_ID) type=$($env:DSH_JOB_TYPE) version=$($env:DSH_VERSION) ingest=$($env:DSH_ARTIFACT_INGEST)"
 
       - uses: pnpm/action-setup@v4
         with:
@@ -168,9 +259,17 @@ jobs:
         shell: pwsh
         env:
           CDN_HOST: ${{ secrets.CDN_HOST }}
+          DSH_PLATFORM_API_BASE: ${{ inputs.platform_api_base }}
         run: |
           # Tolerate an accidental scheme prefix / trailing slash in the CDN_HOST secret.
           $cdn = $env:CDN_HOST.Trim()
+          if ([string]::IsNullOrWhiteSpace($cdn) -and $env:DSH_PLATFORM_API_BASE -match '^https?://([^/:]+)') {
+            $cdn = $Matches[1]
+            Write-Host "CDN_HOST secret is empty; using platform_api_base host $cdn for build-time update origins"
+          }
+          if ([string]::IsNullOrWhiteSpace($cdn)) {
+            throw 'CDN_HOST secret is empty and platform_api_base provides no host for build-time update origins'
+          }
           while ($cdn -match '^[a-zA-Z][a-zA-Z0-9+.-]*://') { $cdn = ($cdn -replace '^[a-zA-Z][a-zA-Z0-9+.-]*://', '').Trim() }
           $cdn = $cdn.TrimEnd('/').Trim()
           $settings = @(
@@ -190,7 +289,13 @@ jobs:
         shell: pwsh
         env:
           ELECTRON_BUILDER_CACHE: ${{ runner.temp }}/electron-builder-cache
-        run: pnpm run package:desktop:win:x64:unsigned
+          DSH_PLATFORM_BUILD_VERSION: ${{ inputs.version }}
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:DSH_PLATFORM_BUILD_VERSION)) {
+            pnpm run package:desktop:win:x64:unsigned -- --build-version $env:DSH_PLATFORM_BUILD_VERSION
+          } else {
+            pnpm run package:desktop:win:x64:unsigned
+          }
 
       # Temporary diagnostics for the 0.1.7 packaged-smoke LibreOffice failure:
       # the same native engine converts fine in plain Node on this runner image
@@ -292,14 +397,14 @@ jobs:
           node (Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\scripts\verify-asar-closure.mjs') $unpacked
 
       - name: Cache qiniu publisher dependency
-        if: success() && inputs.publish_qiniu
+        if: success() && inputs.publish_qiniu && inputs.dsh_job_id == ''
         uses: actions/cache@v4
         with:
           path: apps/desktop/.desktop-build/qiniu-publisher/node_modules
           key: windows-qiniu-publisher-7.15.2
 
       - name: Publish update feed to Qiniu
-        if: success() && inputs.publish_qiniu
+        if: success() && inputs.publish_qiniu && inputs.dsh_job_id == ''
         shell: pwsh
         env:
           QINIU_ACCESS_KEY: ${{ secrets.ACCESS_KEY }}
@@ -331,8 +436,81 @@ jobs:
             Sort-Object Length -Descending |
             Format-Table Name, Length -AutoSize | Out-String -Width 4096
 
+      - name: Stage DSH platform artifacts
+        if: success() && inputs.dsh_job_id != ''
+        shell: pwsh
+        env:
+          DSH_JOB_ID: ${{ inputs.dsh_job_id }}
+          DSH_JOB_TYPE: ${{ inputs.job_type }}
+          DSH_VERSION: ${{ inputs.version }}
+          DSH_TARGET: ${{ inputs.target }}
+          DSH_CHANNEL: ${{ inputs.channel }}
+          DSH_DISTRIBUTION: ${{ inputs.distribution }}
+          DSH_BASE_COMMIT: ${{ inputs.base_commit }}
+          DSH_ARTIFACT_INGEST: ${{ inputs.artifact_ingest }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\.desktop-build\targets\win-x64\unsigned-artifacts'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\.desktop-build\dsh-platform\out'
+          if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $patterns = @('*.exe', '*.blockmap', '*.yml', '*.yaml', '*.json', '*.txt', '*.sha256', '*.sha512')
+          $files = @(Get-ChildItem -LiteralPath $source -File | Where-Object {
+            $name = $_.Name
+            ($patterns | Where-Object { $name -like $_ }).Count -gt 0
+          } | Sort-Object Name)
+          if ($files.Count -eq 0) { throw "no top-level artifacts found under $source" }
+          $targetValue = if ([string]::IsNullOrWhiteSpace($env:DSH_TARGET)) { 'win-x64' } else { $env:DSH_TARGET }
+          $report = [ordered]@{
+            schemaVersion = 1
+            source = 'dsh-platform-win-x64-unsigned'
+            jobId = $env:DSH_JOB_ID
+            jobType = $env:DSH_JOB_TYPE
+            version = $env:DSH_VERSION
+            target = $targetValue
+            channel = $env:DSH_CHANNEL
+            distribution = $env:DSH_DISTRIBUTION
+            artifactIngest = $env:DSH_ARTIFACT_INGEST
+            baseCommit = $env:DSH_BASE_COMMIT
+            commit = $env:GITHUB_SHA
+            generatedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+            artifacts = @()
+          }
+          $lines = New-Object System.Collections.Generic.List[string]
+          foreach ($file in $files) {
+            Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $out $file.Name)
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $lines.Add("$hash  $($file.Name)")
+            $report.artifacts += [ordered]@{ filename = $file.Name; size = $file.Length; sha256 = $hash }
+          }
+          $reportPath = Join-Path $out 'dsh-build-report.json'
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [System.IO.File]::WriteAllText($reportPath, ($report | ConvertTo-Json -Depth 6) + "`n", $utf8NoBom)
+          $reportHash = (Get-FileHash -LiteralPath $reportPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $lines.Add("$reportHash  dsh-build-report.json")
+          [System.IO.File]::WriteAllText((Join-Path $out 'checksums.txt'), ($lines -join "`n") + "`n", $utf8NoBom)
+          Get-ChildItem -LiteralPath $out -File | Sort-Object Name | Format-Table Name, Length -AutoSize | Out-String -Width 4096
+
+      - name: Publish artifacts to DSH platform (runner-push)
+        if: success() && inputs.dsh_job_id != '' && inputs.artifact_ingest == 'runner-push'
+        shell: pwsh
+        env:
+          DSH_PLATFORM_API_BASE: ${{ inputs.platform_api_base }}
+          DSH_JOB_ID: ${{ inputs.dsh_job_id }}
+          DSH_BUILD_TOKEN: ${{ inputs.artifact_upload_token }}
+        run: node apps/desktop/scripts/dsh-platform-publish.mjs apps/desktop/.desktop-build/dsh-platform/out
+
+      - name: Upload artifact (DSH platform server-download)
+        if: success() && inputs.dsh_job_id != '' && inputs.artifact_ingest == 'server-download'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-job-${{ inputs.dsh_job_id }}-win-x64
+          path: apps/desktop/.desktop-build/dsh-platform/out/**/*
+          if-no-files-found: error
+          retention-days: 30
+
       - uses: actions/upload-artifact@v4
-        if: success() && inputs.upload_artifact
+        if: success() && inputs.dsh_job_id == '' && inputs.upload_artifact
         with:
           name: deepseek-harness-windows-x64-unsigned
           path: apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/**/*

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DESKTOP_ALLOW_PLATFORM_VERSION_ENV,
   DESKTOP_BUILD_VERSION_ENV,
   desktopBuildVersionPrefix,
   resolveDesktopBuildVersion,
@@ -62,4 +63,23 @@ describe('desktop build version', () => {
     'opens %s build versions with %s', (productVersion, prefix) => {
       expect(desktopBuildVersionPrefix(productVersion)).toBe(prefix)
     })
+
+  it.each(['0.1.6-alpha.2-base.1', '0.1.6-alpha.2-acme.1'])(
+    'accepts DSH platform version %s only when explicitly allowed', (buildVersion) => {
+      const env = { [DESKTOP_BUILD_VERSION_ENV]: buildVersion, [DESKTOP_ALLOW_PLATFORM_VERSION_ENV]: '1' }
+      expect(resolveDesktopBuildVersion(env, PRERELEASE)).toBe(buildVersion)
+      expect(() => validateDesktopBuildVersion(buildVersion, PRERELEASE)).toThrow(/must extend 0\.1\.6-alpha\.2 as/u)
+    })
+
+  it('accepts a stable-base DSH platform version only when explicitly allowed', () => {
+    expect(validateDesktopBuildVersion('0.1.6-base.1', STABLE, { allowPlatformVersion: true })).toBe('0.1.6-base.1')
+    expect(() => validateDesktopBuildVersion('0.1.6-base.1', STABLE)).toThrow(/must extend 0\.1\.6 as/u)
+  })
+
+  it('rejects DSH platform suffixes outside the platform grammar', () => {
+    for (const buildVersion of ['0.1.6-alpha.2-', '0.1.6-alpha.2-.acme', '0.1.6-alpha.2-acme+build']) {
+      expect(() => validateDesktopBuildVersion(buildVersion, PRERELEASE, { allowPlatformVersion: true }))
+        .toThrow(/build metadata|is not a version|must extend/u)
+    }
+  })
 })

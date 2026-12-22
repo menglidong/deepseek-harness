@@ -28,8 +28,14 @@ import { parse } from 'semver'
 /** Environment variable that carries the build version through one packaging and upload run. */
 export const DESKTOP_BUILD_VERSION_ENV = 'DSH_DESKTOP_BUILD_VERSION'
 
+/** Opt-in flag for DSH white-label platform build versions (`<productVersion>-base.<rev>` / `<productVersion>-<custom>`). */
+export const DESKTOP_ALLOW_PLATFORM_VERSION_ENV = 'DSH_DESKTOP_ALLOW_PLATFORM_VERSION'
+
 /** Prerelease field that opens a test build's suffix on a stable product version. */
 const STABLE_TEST_FIELD = 'test'
+
+/** DSH platform suffix grammar shared with the platform `build.customVersion` validation. */
+const PLATFORM_VERSION_SUFFIX = /^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$/u
 
 /**
  * Parse a version the updater would accept.
@@ -60,14 +66,19 @@ function requiredFields(product) {
  * Validate a build version against the product version it extends.
  * @param {string} buildVersion - Version this build publishes.
  * @param {string} productVersion - Version the manifests declare.
+ * @param {{ allowPlatformVersion?: boolean }} [options] - Enable DSH white-label platform version suffixes.
  * @returns {string} The version as semver normalizes it, which is what the artifacts will carry.
  */
-export function validateDesktopBuildVersion(buildVersion, productVersion) {
+export function validateDesktopBuildVersion(buildVersion, productVersion, options = {}) {
   const build = parseVersion(buildVersion, 'build version')
   const product = parseVersion(productVersion, 'product version')
   if (build.version === product.version) return build.version
   if (build.compareMain(product) !== 0) {
     throw new Error(`desktop build version: ${buildVersion} must extend product version ${productVersion}`)
+  }
+  if (options.allowPlatformVersion === true && build.version.startsWith(`${product.version}-`)) {
+    const suffix = build.version.slice(product.version.length + 1)
+    if (PLATFORM_VERSION_SUFFIX.test(suffix)) return build.version
   }
   const required = requiredFields(product)
   const extendsProduct = build.prerelease.length > required.length
@@ -89,7 +100,9 @@ export function validateDesktopBuildVersion(buildVersion, productVersion) {
 export function resolveDesktopBuildVersion(env, productVersion) {
   const buildVersion = env[DESKTOP_BUILD_VERSION_ENV]?.trim()
   if (buildVersion === undefined || buildVersion === '') return productVersion
-  return validateDesktopBuildVersion(buildVersion, productVersion)
+  return validateDesktopBuildVersion(buildVersion, productVersion, {
+    allowPlatformVersion: env[DESKTOP_ALLOW_PLATFORM_VERSION_ENV] === '1',
+  })
 }
 
 /**
