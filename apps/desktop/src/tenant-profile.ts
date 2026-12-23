@@ -1,14 +1,15 @@
 /** Signed tenant profile loading, verification, and runtime update selection. */
 
 import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { satisfies, valid, validRange } from 'semver'
 import type { DesktopUpdateChannel } from './update-channel.ts'
 
 const REQUIRED_FILES = ['tenant-profile.json', 'tenant.cordis.patch.yml'] as const
 const TENANT_PROFILE_DIR_NAME = 'gaia-dsh'
+const TENANT_PROFILE_FILENAME = 'tenant-profile.json'
 const KEY_ID_RE = /^[A-Za-z0-9._-]{1,64}$/u
 const PROJECT_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/u
 const FILE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/u
@@ -519,6 +520,19 @@ export function resolveTenantUpdate(
   }
 }
 
+function userTenantProfilePath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
+  const home = env.HOME ?? env.USERPROFILE ?? homedir()
+  if (platform === 'win32') {
+    const appData = env.APPDATA ?? join(home, 'AppData', 'Roaming')
+    return join(appData, TENANT_PROFILE_DIR_NAME, TENANT_PROFILE_FILENAME)
+  }
+  if (platform === 'darwin') {
+    return join(home, 'Library', 'Application Support', TENANT_PROFILE_DIR_NAME, TENANT_PROFILE_FILENAME)
+  }
+  const configHome = env.XDG_CONFIG_HOME ?? join(home, '.config')
+  return join(configHome, TENANT_PROFILE_DIR_NAME, TENANT_PROFILE_FILENAME)
+}
+
 /**
  * Stable profile locations outside the installation directory, per platform.
  * @param env - Process environment for platform data directories.
@@ -529,25 +543,22 @@ export function defaultTenantProfilePaths(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): string[] {
-  const home = env.HOME ?? env.USERPROFILE ?? homedir()
   if (platform === 'win32') {
     const programData = env.ProgramData ?? env.PROGRAMDATA ?? 'C:\\ProgramData'
-    const appData = env.APPDATA ?? join(home, 'AppData', 'Roaming')
     return [
-      join(programData, TENANT_PROFILE_DIR_NAME, 'tenant-profile.json'),
-      join(appData, TENANT_PROFILE_DIR_NAME, 'tenant-profile.json'),
+      join(programData, TENANT_PROFILE_DIR_NAME, TENANT_PROFILE_FILENAME),
+      userTenantProfilePath(env, platform),
     ]
   }
   if (platform === 'darwin') {
     return [
-      `/Library/Application Support/${TENANT_PROFILE_DIR_NAME}/tenant-profile.json`,
-      join(home, 'Library', 'Application Support', TENANT_PROFILE_DIR_NAME, 'tenant-profile.json'),
+      `/Library/Application Support/${TENANT_PROFILE_DIR_NAME}/${TENANT_PROFILE_FILENAME}`,
+      userTenantProfilePath(env, platform),
     ]
   }
-  const configHome = env.XDG_CONFIG_HOME ?? join(home, '.config')
   return [
-    `/etc/${TENANT_PROFILE_DIR_NAME}/tenant-profile.json`,
-    join(configHome, TENANT_PROFILE_DIR_NAME, 'tenant-profile.json'),
+    `/etc/${TENANT_PROFILE_DIR_NAME}/${TENANT_PROFILE_FILENAME}`,
+    userTenantProfilePath(env, platform),
   ]
 }
 
@@ -561,19 +572,39 @@ function resolvePublicKeysRaw(options: LoadDesktopTenantProfileOptions): string 
   return readFileSync(resource, 'utf8')
 }
 
-function locateProfileFile(options: LoadDesktopTenantProfileOptions): string {
+interface LocatedTenantProfile {
+  readonly path: string
+  readonly bundled: boolean
+}
+
+function seedBundledProfile(targetPath: string, bundleText: string): void {
+  mkdirSync(dirname(targetPath), { recursive: true })
+  if (existsSync(targetPath)) return
+  const temporary = `${targetPath}.${String(process.pid)}.tmp`
+  writeFileSync(temporary, bundleText, { encoding: 'utf8', mode: 0o600 })
+  try {
+    renameSync(temporary, targetPath)
+  } catch (error) {
+    rmSync(temporary, { force: true })
+    if (!existsSync(targetPath)) throw error
+  }
+}
+
+function locateProfileFile(options: LoadDesktopTenantProfileOptions): LocatedTenantProfile {
   const explicit = options.env.DSH_TENANT_PROFILE?.trim()
   if (explicit !== undefined && explicit !== '') {
     const resolved = resolve(explicit)
     const candidate = existsSync(resolved) && statSync(resolved).isDirectory()
-      ? join(resolved, 'tenant-profile.json')
+      ? join(resolved, TENANT_PROFILE_FILENAME)
       : resolved
     if (!existsSync(candidate)) throw new Error(`desktop tenant: tenant profile was not found at ${candidate}`)
-    return candidate
+    return { path: candidate, bundled: false }
   }
   for (const candidate of defaultTenantProfilePaths(options.env, options.platform ?? process.platform)) {
-    if (existsSync(candidate)) return candidate
+    if (existsSync(candidate)) return { path: candidate, bundled: false }
   }
+  const bundled = join(options.resourcesPath, TENANT_PROFILE_FILENAME)
+  if (existsSync(bundled)) return { path: bundled, bundled: true }
   throw new Error('desktop tenant: a signed tenant profile is required but tenant-profile.json was not found')
 }
 
@@ -614,8 +645,17 @@ export function loadDesktopTenantProfile(
   const keysRaw = resolvePublicKeysRaw(options)
   if (keysRaw === undefined) return undefined
   const keys = parseTenantPublicKeys(keysRaw)
-  const profilePath = locateProfileFile(options)
-  const bundleText = readFileSync(profilePath, 'utf8')
+  const located = locateProfileFile(options)
+  let profilePath = located.path
+  let bundleText = readFileSync(profilePath, 'utf8')
+  if (located.bundled) {
+    // Validate before persisting, then leave the stable copy as the source for future launches.
+    verifyTenantProfileBundle(bundleText, keys, options.appVersion)
+    const stablePath = userTenantProfilePath(options.env, options.platform ?? process.platform)
+    if (!existsSync(stablePath)) seedBundledProfile(stablePath, bundleText)
+    profilePath = stablePath
+    bundleText = readFileSync(profilePath, 'utf8')
+  }
   const verified = verifyTenantProfileBundle(bundleText, keys, options.appVersion)
   const overlayPath = materializeOverlay(options.userDataPath, verified.overlayYaml)
   const update = resolveTenantUpdate(

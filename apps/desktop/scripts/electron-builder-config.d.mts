@@ -1,2 +1,2 @@
 /** Import the factory without evaluating an ordinary release configuration. */
-export { createElectronBuilderConfig, writeTenantPublicKeysResource } from '../electron-builder.config.mjs'
+export { createElectronBuilderConfig, writeTenantProfileResource, writeTenantPublicKeysResource } from '../electron-builder.config.mjs'

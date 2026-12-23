@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { desktopCiVersion } from '../scripts/desktop-ci-version.mjs'
 import { desktopBuildVersionPrefix } from '../scripts/desktop-build-version.mjs'
-import { createElectronBuilderConfig, writeTenantPublicKeysResource } from '../scripts/electron-builder-config.mjs'
+import { createElectronBuilderConfig, writeTenantProfileResource, writeTenantPublicKeysResource } from '../scripts/electron-builder-config.mjs'
 
 it.each(['nightly', 'stable', 'develop'] as const)('resolves every CI version mode independently of %s', (channel) => {
   const now = new Date('2026-11-03T00:00:00Z')
@@ -73,6 +73,47 @@ it('embeds a validated tenant public key map as an optional resource', () => {
     const resource = config.extraResources.find(item => item.to === 'tenant-public-keys.json')
     expect(resource).toBeDefined()
     expect(JSON.parse(readFileSync(resource!.from, 'utf8'))).toEqual({ 'tenant-key-1': key })
+    rmSync(resource!.from, { force: true })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it('embeds a validated default tenant profile bundle as an optional resource', () => {
+  const key = Buffer.alloc(32, 7).toString('base64')
+  const keys = JSON.stringify({ 'tenant-key-1': key })
+  const bundle = {
+    schemaVersion: 1,
+    algorithm: 'ed25519',
+    sha256: 'a'.repeat(64),
+    signature: 'ed25519:tenant-key-1:ZmFrZQ==',
+    payloadJson: '{}',
+  }
+  const raw = Buffer.from(JSON.stringify(bundle), 'utf8').toString('base64')
+  const root = mkdtempSync(join(tmpdir(), 'dsh-tenant-profile-'))
+  try {
+    expect(writeTenantProfileResource({}, { root })).toBeUndefined()
+    expect(() => writeTenantProfileResource({ DSH_TENANT_PROFILE_B64: raw }, { root }))
+      .toThrow(/requires DSH_TENANT_PUBLIC_KEYS/u)
+    expect(() => writeTenantProfileResource({
+      DSH_TENANT_PUBLIC_KEYS: keys,
+      DSH_TENANT_PROFILE_B64: Buffer.from('{', 'utf8').toString('base64'),
+    }, { root })).toThrow(/valid tenant profile bundle/u)
+    expect(() => writeTenantProfileResource({
+      DSH_TENANT_PUBLIC_KEYS: keys,
+      DSH_TENANT_PROFILE_B64: Buffer.from('{"schemaVersion":1}', 'utf8').toString('base64'),
+    }, { root })).toThrow(/signed tenant profile bundle/u)
+    const path = writeTenantProfileResource({ DSH_TENANT_PUBLIC_KEYS: keys, DSH_TENANT_PROFILE_B64: raw }, { root })
+    expect(JSON.parse(readFileSync(path!, 'utf8'))).toEqual(bundle)
+    const config = createElectronBuilderConfig({
+      DSH_DESKTOP_APP_ID: 'com.example.tenant-profile-test',
+      DSH_DESKTOP_UNSIGNED: '1',
+      DSH_TENANT_PUBLIC_KEYS: keys,
+      DSH_TENANT_PROFILE_B64: raw,
+    }, 'linux', 'x64')
+    const resource = config.extraResources.find(item => item.to === 'tenant-profile.json')
+    expect(resource).toBeDefined()
+    expect(JSON.parse(readFileSync(resource!.from, 'utf8'))).toEqual(bundle)
     rmSync(resource!.from, { force: true })
   } finally {
     rmSync(root, { recursive: true, force: true })

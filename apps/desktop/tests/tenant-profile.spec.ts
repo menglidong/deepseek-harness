@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -217,10 +217,92 @@ describe('desktop tenant profile', () => {
     const { publicBase64 } = keyPair()
     const resources = tempDir('dsh-tenant-resources-')
     const userData = tempDir('dsh-tenant-userdata-')
+    const programData = tempDir('dsh-tenant-programdata-')
+    const appData = tempDir('dsh-tenant-appdata-')
     writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
     expect(() => loadDesktopTenantProfile({
-      env: {}, resourcesPath: resources, userDataPath: userData, appVersion: BASE_VERSION, packaged: true, platform: 'win32', arch: 'x64',
+      env: { ProgramData: programData, APPDATA: appData },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'win32',
+      arch: 'x64',
     })).toThrow(/required/u)
+  })
+
+  it('seeds a clean install from the bundled signed profile into the stable user directory', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    const programData = tempDir('dsh-tenant-programdata-')
+    const appData = tempDir('dsh-tenant-appdata-')
+    const bundled = signedBundle(privateKey, manifest({ configVersion: 2 }))
+    const replacement = signedBundle(privateKey, manifest({ configVersion: 3 }))
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    writeFileSync(join(resources, 'tenant-profile.json'), bundled.bundle)
+    const env = { ProgramData: programData, APPDATA: appData }
+    const loaded = loadDesktopTenantProfile({
+      env, resourcesPath: resources, userDataPath: userData, appVersion: BASE_VERSION, packaged: true, platform: 'win32', arch: 'x64',
+    })
+    const stable = join(appData, 'gaia-dsh', 'tenant-profile.json')
+    expect(loaded?.profilePath).toBe(stable)
+    expect(loaded?.manifest.configVersion).toBe(2)
+    expect(readFileSync(stable, 'utf8')).toBe(bundled.bundle)
+
+    writeFileSync(stable, replacement.bundle)
+    const reloaded = loadDesktopTenantProfile({
+      env, resourcesPath: resources, userDataPath: userData, appVersion: BASE_VERSION, packaged: true, platform: 'win32', arch: 'x64',
+    })
+    expect(reloaded?.profilePath).toBe(stable)
+    expect(reloaded?.manifest.configVersion).toBe(3)
+    expect(readFileSync(stable, 'utf8')).toBe(replacement.bundle)
+  })
+
+  it('rejects a tampered bundled profile without seeding the stable directory', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    const programData = tempDir('dsh-tenant-programdata-')
+    const appData = tempDir('dsh-tenant-appdata-')
+    const good = signedBundle(privateKey)
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    writeFileSync(join(resources, 'tenant-profile.json'), JSON.stringify({ ...JSON.parse(good.bundle), payloadJson: good.payloadJson.replace('Acme', 'Evil') }))
+    expect(() => loadDesktopTenantProfile({
+      env: { ProgramData: programData, APPDATA: appData },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'win32',
+      arch: 'x64',
+    })).toThrow(/digest/u)
+    expect(existsSync(join(appData, 'gaia-dsh', 'tenant-profile.json'))).toBe(false)
+  })
+
+  it('rejects a tampered stable profile instead of falling back to the bundled default', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    const programData = tempDir('dsh-tenant-programdata-')
+    const appData = tempDir('dsh-tenant-appdata-')
+    const bundled = signedBundle(privateKey)
+    const stable = join(appData, 'gaia-dsh', 'tenant-profile.json')
+    mkdirSync(join(appData, 'gaia-dsh'), { recursive: true })
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    writeFileSync(join(resources, 'tenant-profile.json'), bundled.bundle)
+    const tampered = JSON.stringify({ ...JSON.parse(bundled.bundle), signature: `ed25519:test-key:${Buffer.alloc(64).toString('base64')}` })
+    writeFileSync(stable, tampered)
+    expect(() => loadDesktopTenantProfile({
+      env: { ProgramData: programData, APPDATA: appData },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'win32',
+      arch: 'x64',
+    })).toThrow(/verification failed/u)
+    expect(readFileSync(stable, 'utf8')).toBe(tampered)
   })
 
   it('rejects tampered payloads, untrusted keys, incompatible versions, and undeclared fields', () => {

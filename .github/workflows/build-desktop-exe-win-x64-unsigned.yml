@@ -291,6 +291,7 @@ jobs:
           ELECTRON_BUILDER_CACHE: ${{ runner.temp }}/electron-builder-cache
           DSH_PLATFORM_BUILD_VERSION: ${{ inputs.version }}
           DSH_TENANT_PUBLIC_KEYS: ${{ secrets.DSH_TENANT_PUBLIC_KEYS }}
+          DSH_TENANT_PROFILE_B64: ${{ secrets.DSH_TENANT_PROFILE_B64 }}
         run: |
           if (-not [string]::IsNullOrWhiteSpace($env:DSH_PLATFORM_BUILD_VERSION)) {
             pnpm run package:desktop:win:x64:unsigned -- --build-version $env:DSH_PLATFORM_BUILD_VERSION
@@ -396,6 +397,37 @@ jobs:
           $unpacked = Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\.desktop-build\targets\win-x64\unsigned-artifacts\win-unpacked'
           if (-not (Test-Path (Join-Path $unpacked 'resources\app.asar'))) { throw "app.asar not found under $unpacked" }
           node (Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\scripts\verify-asar-closure.mjs') $unpacked
+
+      - name: Verify packaged tenant resources
+        if: steps.package_unsigned.outcome == 'success'
+        shell: pwsh
+        env:
+          DSH_TENANT_PUBLIC_KEYS: ${{ secrets.DSH_TENANT_PUBLIC_KEYS }}
+          DSH_TENANT_PROFILE_B64: ${{ secrets.DSH_TENANT_PROFILE_B64 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $resources = Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\.desktop-build\targets\win-x64\unsigned-artifacts\win-unpacked\resources'
+          $keysFile = Join-Path $resources 'tenant-public-keys.json'
+          $profileFile = Join-Path $resources 'tenant-profile.json'
+          $hasKeys = -not [string]::IsNullOrWhiteSpace($env:DSH_TENANT_PUBLIC_KEYS)
+          $hasProfile = -not [string]::IsNullOrWhiteSpace($env:DSH_TENANT_PROFILE_B64)
+          if ($hasKeys) {
+            if (-not (Test-Path $keysFile)) { throw 'tenant-public-keys.json missing from packaged resources' }
+            Write-Host 'tenant public keys resource present'
+          }
+          if ($hasProfile) {
+            if (-not (Test-Path $keysFile)) { throw 'tenant-profile default requires tenant-public-keys.json' }
+            if (-not (Test-Path $profileFile)) { throw 'tenant-profile.json missing from packaged resources' }
+            $expected = Join-Path $env:RUNNER_TEMP 'expected-tenant-profile.json'
+            [System.IO.File]::WriteAllBytes($expected, [Convert]::FromBase64String($env:DSH_TENANT_PROFILE_B64.Trim()))
+            $expectedHash = (Get-FileHash -LiteralPath $expected -Algorithm SHA256).Hash.ToLowerInvariant()
+            $actualHash = (Get-FileHash -LiteralPath $profileFile -Algorithm SHA256).Hash.ToLowerInvariant()
+            Remove-Item -LiteralPath $expected -Force
+            if ($actualHash -ne $expectedHash) { throw "packaged tenant-profile.json digest mismatch: $actualHash" }
+            Write-Host "tenant default profile resource verified sha256=$actualHash"
+          } elseif (Test-Path $profileFile) {
+            throw 'unexpected tenant-profile.json in packaged resources'
+          }
 
       - name: Cache qiniu publisher dependency
         if: success() && inputs.publish_qiniu && inputs.dsh_job_id == ''

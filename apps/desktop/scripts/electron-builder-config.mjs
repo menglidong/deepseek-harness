@@ -76,6 +76,36 @@ export function writeTenantPublicKeysResource(env, buildPaths) {
 }
 
 /**
+ * Persist a build-time default signed tenant profile bundle as a packaged resource.
+ * @param {NodeJS.ProcessEnv} env - Packaging environment.
+ * @param {{ root: string }} buildPaths - Target build root.
+ * @returns {string | undefined} Absolute resource path, or undefined when no default profile is configured.
+ */
+export function writeTenantProfileResource(env, buildPaths) {
+  const raw = env.DSH_TENANT_PROFILE_B64?.trim()
+  if (raw === undefined || raw === '') return undefined
+  if ((env.DSH_TENANT_PUBLIC_KEYS?.trim() ?? '') === '') {
+    throw new Error('desktop package: DSH_TENANT_PROFILE_B64 requires DSH_TENANT_PUBLIC_KEYS')
+  }
+  const decoded = Buffer.from(raw, 'base64').toString('utf8')
+  let parsed
+  try {
+    parsed = JSON.parse(decoded)
+  } catch {
+    throw new Error('desktop package: DSH_TENANT_PROFILE_B64 must decode to a valid tenant profile bundle')
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)
+    || parsed.schemaVersion !== 1 || parsed.algorithm !== 'ed25519'
+    || typeof parsed.sha256 !== 'string' || typeof parsed.signature !== 'string' || typeof parsed.payloadJson !== 'string') {
+    throw new Error('desktop package: DSH_TENANT_PROFILE_B64 must decode to a signed tenant profile bundle')
+  }
+  const resourcePath = join(buildPaths.root, 'tenant-profile.json')
+  mkdirSync(dirname(resourcePath), { recursive: true })
+  writeFileSync(resourcePath, decoded, 'utf8')
+  return resourcePath
+}
+
+/**
  * Create electron-builder configuration from one release environment.
  * @param {NodeJS.ProcessEnv} env - Packaging environment.
  * @param {NodeJS.Platform} hostPlatform - Build-host platform used when no explicit target is present.
@@ -147,6 +177,7 @@ export function createElectronBuilderConfig(
   const update = (unsigned && env.DSH_DESKTOP_UNSIGNED_UPDATE_FEED !== '1') ? undefined
     : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
   const tenantPublicKeysResource = writeTenantPublicKeysResource(env, buildPaths)
+  const tenantProfileResource = writeTenantProfileResource(env, buildPaths)
   if (preparedRuntime !== undefined) buildPaths.dsh = preparedRuntime
   // electron-builder merges extraMetadata into the packaged manifest, so a build version here reaches
   // the artifact names, the update feed, and the installed app.getVersion() the updater compares against.
@@ -212,6 +243,7 @@ export function createElectronBuilderConfig(
     extraResources: [
       { from: buildPaths.runtime, to: 'runtime' },
       ...(tenantPublicKeysResource === undefined ? [] : [{ from: tenantPublicKeysResource, to: 'tenant-public-keys.json' }]),
+      ...(tenantProfileResource === undefined ? [] : [{ from: tenantProfileResource, to: 'tenant-profile.json' }]),
       { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
