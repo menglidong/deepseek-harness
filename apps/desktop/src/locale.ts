@@ -1667,6 +1667,24 @@ export function resolveDesktopStartupLocale(preference: string | null, languages
   return resolveDesktopLocale('en')
 }
 
+const PRODUCT_NAME_PATTERN = /(^|[^A-Za-z0-9-])GAIA(?![A-Za-z0-9-])/g
+
+/**
+ * Apply a verified tenant product name to the shell copy that names the product.
+ * @param locale - resolved built-in dictionary.
+ * @param productName - verified tenant brand product name, or undefined for the built-in default.
+ * @returns the dictionary with product-name occurrences replaced.
+ */
+export function applyDesktopProductName(locale: DesktopLocale, productName: string | undefined): DesktopLocale {
+  const name = productName?.trim()
+  if (name === undefined || name === '' || name === 'GAIA') return locale
+  const messages = Object.fromEntries(Object.entries(locale.messages).map(([key, value]) => [
+    key,
+    value.replace(PRODUCT_NAME_PATTERN, (_match, prefix: string) => `${prefix}${name}`),
+  ])) as DesktopMessages
+  return { ...locale, messages }
+}
+
 /** Replace named placeholders in one locale-owned message. */
 export function formatDesktopMessage(
   message: string,

@@ -214,6 +214,13 @@ describe('AppFrame', () => {
     expect(document.title).toBe('DSH Local Build')
   })
 
+  it('prefers the runtime tenant product name over the build title', () => {
+    vi.stubEnv('DSH_CLIENT_TITLE', 'GAIA')
+    vi.stubGlobal('__DSH_TENANT_PRODUCT_NAME__', 'GAIA 智能体')
+    mountFrame()
+    expect(document.title).toBe('GAIA 智能体')
+  })
+
   it('follows the selected durable Session title', () => {
     vi.stubEnv('DSH_CLIENT_TITLE', 'Product')
     selectedSessionTitle = 'First'

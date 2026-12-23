@@ -1,6 +1,6 @@
 import { SHIPPED_LOCALE_IDS } from '../../../scripts/shipped-locales.ts'
 import { describe, expect, it } from 'vitest'
-import { en, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale, ja, zh, es, fr, de, ru, pt } from '../src/locale.ts'
+import { applyDesktopProductName, en, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale, ja, zh, es, fr, de, ru, pt } from '../src/locale.ts'
 
 describe('desktop locale dictionaries', () => {
   it('uses the same concise Chinese configuration error in the toast and details', () => {
@@ -40,6 +40,18 @@ describe('desktop locale dictionaries', () => {
   it('formats named values without consuming unknown placeholders', () => {
     expect(formatDesktopMessage('{name}@{version} {missing}', { name: 'plugin', version: '1.2.3' }))
       .toBe('plugin@1.2.3 {missing}')
+  })
+
+  it('applies a verified tenant product name to shell product copy', () => {
+    const localized = applyDesktopProductName(resolveDesktopLocale('zh-CN'), 'GAIA 智能体')
+    expect(localized.messages.aboutMenu).toBe('关于 GAIA 智能体')
+    expect(localized.messages.aboutProduct).toBe('GAIA 智能体')
+    expect(localized.messages.welcomeTitle).toBe('GAIA 智能体')
+    expect(localized.messages.welcomeTaglineBrand).toBe('GAIA 智能体')
+    expect(localized.messages.welcomeKeyDescription).toBe('配置 API 访问后即可开始使用 GAIA 智能体')
+    expect(localized.messages['cliCommandMenu']).toContain('gaia')
+    expect(applyDesktopProductName(resolveDesktopLocale('en-US'), 'GAIA')).toEqual(resolveDesktopLocale('en-US'))
+    expect(applyDesktopProductName(resolveDesktopLocale('de-DE'), 'GAIA 智能体').messages.updateTitle).toBe('GAIA-Update')
   })
 
   it('prefers an explicit supported choice, then the first supported system language', () => {

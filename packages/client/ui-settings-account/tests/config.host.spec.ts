@@ -52,3 +52,21 @@ it('applies tenant feedback env overrides to the injected contact options', asyn
     contactSource: '',
   } }])
 })
+
+it('publishes the verified tenant product name as a browser global', async () => {
+  vi.stubEnv('DSH_TENANT_PRODUCT_NAME', 'GAIA 智能体')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin({ Config, apply }, {})
+  const table: IndexInjection[] = []
+  ctx.emit('webserver/index-inject', table, PAGE_PEER)
+  expect(table).toEqual([
+    { kind: 'global', name: CONTACT_CONFIG_GLOBAL, value: {
+      contactEnabled: true,
+      contactFormUrl: 'https://dsh.mldong.com/',
+      contactSource: '',
+    } },
+    { kind: 'global', name: '__DSH_TENANT_PRODUCT_NAME__', value: 'GAIA 智能体' },
+  ])
+})

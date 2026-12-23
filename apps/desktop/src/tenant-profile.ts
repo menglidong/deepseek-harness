@@ -19,6 +19,7 @@ const OBSOLETE_BUNDLED_PROFILE_SHA256: readonly string[] = [
   'dc920546227bc0809b2451bac810914036bf22923c734c5642f208ca4b9a63e9',
   'a300551b929f06d5bcc1badebb183e12ad23f4afb9bc2e4e4dbd528a73795a7e',
   '6d4523cdb654153d52b57f9a7b14b37f8677297f604c3f1cf56b71b755f4cc74',
+  '3bc077eb969698a6eb574b7ce65da015b690bec46be26f98eb760071cd014465',
 ]
 
 /** Validated declarative fields the Desktop base consumes at runtime. */
@@ -699,6 +700,14 @@ export function tenantFeedbackEnvironment(
     DSH_TENANT_FEEDBACK_ENABLED: feedback,
     ...(url === undefined || url === '' ? {} : { DSH_TENANT_FEEDBACK_URL: url }),
   }
+}
+
+/** Host environment override for the tenant's product display name. */
+export function tenantProductNameEnvironment(
+  profile: LoadedDesktopTenantProfile | undefined,
+): Record<string, string> {
+  const productName = profile?.manifest.brand.productName.trim()
+  return productName === undefined || productName === '' ? {} : { DSH_TENANT_PRODUCT_NAME: productName }
 }
 
 export function applyTenantDataDirEnvironment(

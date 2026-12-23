@@ -10,6 +10,7 @@ import {
   parseTenantPublicKeys,
   resolveTenantUpdateTarget,
   tenantFeedbackEnvironment,
+  tenantProductNameEnvironment,
   verifyTenantProfileBundle,
 } from '../src/tenant-profile.ts'
 
@@ -123,6 +124,7 @@ describe('desktop tenant profile', () => {
     expect(loaded?.profilePath).toBe(join(profileDir, 'acme.json'))
     expect(readFileSync(loaded!.overlayPath, 'utf8')).toContain('- id: llm-deepseek')
     expect(tenantFeedbackEnvironment(loaded)).toEqual({ DSH_TENANT_FEEDBACK_ENABLED: 'true' })
+    expect(tenantProductNameEnvironment(loaded)).toEqual({ DSH_TENANT_PRODUCT_NAME: 'Acme 助手' })
   })
 
   it('exposes tenant feedback settings as host environment overrides', () => {
@@ -158,6 +160,8 @@ describe('desktop tenant profile', () => {
       DSH_TENANT_FEEDBACK_URL: 'https://dsh.acme.com/feedback',
     })
     expect(tenantFeedbackEnvironment(undefined)).toEqual({})
+    expect(tenantProductNameEnvironment(loaded)).toEqual({ DSH_TENANT_PRODUCT_NAME: 'Acme 助手' })
+    expect(tenantProductNameEnvironment(undefined)).toEqual({})
   })
 
   it('applies tenant data directory names only when DSH paths are unset', () => {

@@ -7,6 +7,8 @@ import { Config } from './config.ts'
 
 export { Config }
 
+const TENANT_PRODUCT_NAME_GLOBAL = '__DSH_TENANT_PRODUCT_NAME__'
+
 function resolveContactConfig(config: Config): ContactConfig {
   const enabled = process.env.DSH_TENANT_FEEDBACK_ENABLED?.trim().toLowerCase()
   const feedbackUrl = process.env.DSH_TENANT_FEEDBACK_URL?.trim()
@@ -31,5 +33,9 @@ export function apply(ctx: Context, config: Config): void {
   const contact = resolveContactConfig(config)
   ctx.on('webserver/index-inject', (table) => {
     table.push({ kind: 'global', name: CONTACT_CONFIG_GLOBAL, value: contact })
+    const productName = process.env.DSH_TENANT_PRODUCT_NAME?.trim()
+    if (productName !== undefined && productName !== '') {
+      table.push({ kind: 'global', name: TENANT_PRODUCT_NAME_GLOBAL, value: productName })
+    }
   })
 }
