@@ -3,13 +3,16 @@ import z from '@deepseek-ai/schemastery'
 
 /** Questionnaire destination shared by Host and Client. */
 export interface ContactConfig {
-  /** HTTPS questionnaire URL; override for a test form. */
+  /** Whether the account menu exposes the feedback entry. */
+  contactEnabled: boolean
+  /** HTTPS questionnaire or homepage URL; override for a test form. */
   contactFormUrl: string
   /** Questionnaire source option; empty until Harness is supported by the form. */
   contactSource: string
 }
 /** Validate public questionnaire options. */
 export const ContactConfigFields = {
+  contactEnabled: z.boolean().default(true),
   contactFormUrl: z.string().pattern(/^https:\/\/[^/\s]+\//).default('https://dsh.mldong.com/'),
   contactSource: z.string().default(''),
 }

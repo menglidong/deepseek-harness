@@ -24,6 +24,7 @@ export interface Config extends ContactConfig {
 
 /** Configuration projected through the account plugin's shared form. */
 export const Config = z.object({
+  contactEnabled: ContactConfigFields.contactEnabled,
   contactFormUrl: ContactConfigFields.contactFormUrl,
   contactSource: ContactConfigFields.contactSource,
   version: OnboardingSettingsFields.version.volatile(),

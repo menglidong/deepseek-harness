@@ -18,6 +18,7 @@ const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex')
 const OBSOLETE_BUNDLED_PROFILE_SHA256: readonly string[] = [
   'dc920546227bc0809b2451bac810914036bf22923c734c5642f208ca4b9a63e9',
   'a300551b929f06d5bcc1badebb183e12ad23f4afb9bc2e4e4dbd528a73795a7e',
+  '6d4523cdb654153d52b57f9a7b14b37f8677297f604c3f1cf56b71b755f4cc74',
 ]
 
 /** Validated declarative fields the Desktop base consumes at runtime. */
@@ -34,9 +35,15 @@ export interface DesktopTenantProfileManifest {
     readonly companyName: string
     readonly appId?: string
     readonly copyright?: string
+    readonly feedbackEnabled?: boolean
     readonly dataDirs?: {
       readonly dshHomeDirName?: string
       readonly agentsHomeDirName?: string
+    }
+    readonly links?: {
+      readonly website?: string
+      readonly docs?: string
+      readonly feedback?: string
     }
   }
   readonly runtime: {
@@ -169,13 +176,33 @@ function validateOptionalStringMap(value: unknown, allowed: readonly string[], l
 
 function parseBrand(value: unknown): DesktopTenantProfileManifest['brand'] {
   const brand = record(value, 'brand')
-  onlyKeys(brand, ['productName', 'companyName', 'appId', 'copyright', 'protocol', 'dataDirs', 'links'], 'brand')
+  onlyKeys(brand, ['productName', 'companyName', 'appId', 'copyright', 'feedbackEnabled', 'protocol', 'dataDirs', 'links'], 'brand')
   const productName = requiredString(brand.productName, 'brand.productName')
   const companyName = requiredString(brand.companyName, 'brand.companyName')
   const appId = optionalString(brand.appId, 'brand.appId')
   const copyright = optionalString(brand.copyright, 'brand.copyright')
+  if (brand.feedbackEnabled !== undefined && typeof brand.feedbackEnabled !== 'boolean') {
+    throw new Error('desktop tenant: brand.feedbackEnabled must be a boolean')
+  }
+  const feedbackEnabled = brand.feedbackEnabled
   validateOptionalStringMap(brand.protocol, ['name', 'scheme'], 'brand.protocol')
-  validateOptionalStringMap(brand.links, ['website', 'docs', 'feedback'], 'brand.links')
+  let links: DesktopTenantProfileManifest['brand']['links']
+  if (brand.links !== undefined) {
+    const rawLinks = record(brand.links, 'brand.links')
+    onlyKeys(rawLinks, ['website', 'docs', 'feedback'], 'brand.links')
+    const website = validateOptionalHttpUrl(rawLinks.website, 'brand.links.website')
+    const docs = validateOptionalHttpUrl(rawLinks.docs, 'brand.links.docs')
+    const feedback = validateOptionalHttpUrl(rawLinks.feedback, 'brand.links.feedback')
+    if (feedback !== undefined && new URL(feedback).protocol !== 'https:') {
+      throw new Error('desktop tenant: brand.links.feedback must use https')
+    }
+    const parsedLinks = {
+      ...(website === undefined ? {} : { website }),
+      ...(docs === undefined ? {} : { docs }),
+      ...(feedback === undefined ? {} : { feedback }),
+    }
+    if (Object.keys(parsedLinks).length > 0) links = parsedLinks
+  }
   let dataDirs: { readonly dshHomeDirName?: string; readonly agentsHomeDirName?: string } | undefined
   if (brand.dataDirs !== undefined) {
     const dirs = record(brand.dataDirs, 'brand.dataDirs')
@@ -202,7 +229,9 @@ function parseBrand(value: unknown): DesktopTenantProfileManifest['brand'] {
     companyName,
     ...(appId === undefined ? {} : { appId }),
     ...(copyright === undefined ? {} : { copyright }),
+    ...(feedbackEnabled === undefined ? {} : { feedbackEnabled }),
     ...(dataDirs === undefined ? {} : { dataDirs }),
+    ...(links === undefined ? {} : { links }),
   }
 }
 
@@ -656,6 +685,20 @@ function materializeOverlay(userDataPath: string, overlayYaml: string): string {
   writeFileSync(temporary, overlayYaml, { encoding: 'utf8', mode: 0o600 })
   renameSync(temporary, target)
   return target
+}
+
+/** Host environment overrides for the tenant's feedback menu entry and custom link. */
+export function tenantFeedbackEnvironment(
+  profile: LoadedDesktopTenantProfile | undefined,
+): Record<string, string> {
+  if (profile === undefined) return {}
+  const brand = profile.manifest.brand
+  const feedback = brand.feedbackEnabled === false ? 'false' : 'true'
+  const url = brand.links?.feedback
+  return {
+    DSH_TENANT_FEEDBACK_ENABLED: feedback,
+    ...(url === undefined || url === '' ? {} : { DSH_TENANT_FEEDBACK_URL: url }),
+  }
 }
 
 export function applyTenantDataDirEnvironment(

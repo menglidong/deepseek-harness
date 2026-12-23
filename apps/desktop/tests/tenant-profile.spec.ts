@@ -9,6 +9,7 @@ import {
   loadDesktopTenantProfile,
   parseTenantPublicKeys,
   resolveTenantUpdateTarget,
+  tenantFeedbackEnvironment,
   verifyTenantProfileBundle,
 } from '../src/tenant-profile.ts'
 
@@ -121,6 +122,42 @@ describe('desktop tenant profile', () => {
     })
     expect(loaded?.profilePath).toBe(join(profileDir, 'acme.json'))
     expect(readFileSync(loaded!.overlayPath, 'utf8')).toContain('- id: llm-deepseek')
+    expect(tenantFeedbackEnvironment(loaded)).toEqual({ DSH_TENANT_FEEDBACK_ENABLED: 'true' })
+  })
+
+  it('exposes tenant feedback settings as host environment overrides', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const profileDir = tempDir('dsh-tenant-profile-')
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    const base = manifest()
+    const brand = base.brand as Record<string, unknown>
+    const custom = {
+      ...base,
+      brand: {
+        ...brand,
+        feedbackEnabled: false,
+        links: { website: '', docs: '', feedback: 'https://dsh.acme.com/feedback' },
+      },
+    }
+    writeFileSync(join(profileDir, 'acme.json'), signedBundle(privateKey, custom).bundle)
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    const loaded = loadDesktopTenantProfile({
+      env: { DSH_TENANT_PROFILE: join(profileDir, 'acme.json') },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'win32',
+      arch: 'x64',
+    })
+    expect(loaded?.manifest.brand.feedbackEnabled).toBe(false)
+    expect(loaded?.manifest.brand.links?.feedback).toBe('https://dsh.acme.com/feedback')
+    expect(tenantFeedbackEnvironment(loaded)).toEqual({
+      DSH_TENANT_FEEDBACK_ENABLED: 'false',
+      DSH_TENANT_FEEDBACK_URL: 'https://dsh.acme.com/feedback',
+    })
+    expect(tenantFeedbackEnvironment(undefined)).toEqual({})
   })
 
   it('applies tenant data directory names only when DSH paths are unset', () => {

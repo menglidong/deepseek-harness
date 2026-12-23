@@ -16,7 +16,7 @@ it('injects configured contact options and removes the listener on disposal', as
   const table: IndexInjection[] = []
   ctx.emit('webserver/index-inject', table, PAGE_PEER)
   expect(table).toEqual([{ kind: 'global', name: CONTACT_CONFIG_GLOBAL, value: {
-    contactFormUrl: config.contactFormUrl, contactSource: config.contactSource,
+    contactEnabled: config.contactEnabled, contactFormUrl: config.contactFormUrl, contactSource: config.contactSource,
   } }])
   await ctx.fiber.dispose()
   table.length = 0
@@ -35,4 +35,20 @@ it('hides the generated account form and releases its policy on disposal', async
   expect(configure).toHaveBeenCalledWith({ auto: false }, fiber)
   await fiber.dispose()
   expect(release).toHaveBeenCalledOnce()
+})
+
+it('applies tenant feedback env overrides to the injected contact options', async () => {
+  vi.stubEnv('DSH_TENANT_FEEDBACK_ENABLED', 'false')
+  vi.stubEnv('DSH_TENANT_FEEDBACK_URL', 'https://example.test/feedback')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin({ Config, apply }, {})
+  const table: IndexInjection[] = []
+  ctx.emit('webserver/index-inject', table, PAGE_PEER)
+  expect(table).toEqual([{ kind: 'global', name: CONTACT_CONFIG_GLOBAL, value: {
+    contactEnabled: false,
+    contactFormUrl: 'https://example.test/feedback',
+    contactSource: '',
+  } }])
 })
