@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DeepSeek アカウントモデル接続",
-    "description": "ログイン済みの DeepSeek アカウントでモデルサービスに接続します。"
+    "title": "GAIA アカウントモデル接続",
+    "description": "ログイン済みの GAIA アカウントでモデルサービスに接続します。"
   }
 }
