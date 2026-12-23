@@ -259,6 +259,39 @@ describe('desktop tenant profile', () => {
     expect(readFileSync(stable, 'utf8')).toBe(replacement.bundle)
   })
 
+  it('replaces an obsolete bundled default on upgrade while preserving custom stable profiles', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    const programData = tempDir('dsh-tenant-programdata-')
+    const appData = tempDir('dsh-tenant-appdata-')
+    const obsolete = signedBundle(privateKey, manifest({ configVersion: 2 }))
+    const bundled = signedBundle(privateKey, manifest({ configVersion: 3 }))
+    const custom = signedBundle(privateKey, manifest({ configVersion: 4, tenantId: 'custom' }))
+    const obsoleteHash = createHash('sha256').update(obsolete.bundle, 'utf8').digest('hex')
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    writeFileSync(join(resources, 'tenant-profile.json'), bundled.bundle)
+    const env = { ProgramData: programData, APPDATA: appData }
+    const stable = join(appData, 'gaia-dsh', 'tenant-profile.json')
+    mkdirSync(join(appData, 'gaia-dsh'), { recursive: true })
+    writeFileSync(stable, obsolete.bundle)
+    const loaded = loadDesktopTenantProfile({
+      env, resourcesPath: resources, userDataPath: userData, appVersion: BASE_VERSION, packaged: true, platform: 'win32', arch: 'x64',
+      obsoleteBundledProfileHashes: [obsoleteHash],
+    })
+    expect(loaded?.manifest.configVersion).toBe(3)
+    expect(readFileSync(stable, 'utf8')).toBe(bundled.bundle)
+
+    writeFileSync(stable, custom.bundle)
+    const customLoaded = loadDesktopTenantProfile({
+      env, resourcesPath: resources, userDataPath: userData, appVersion: BASE_VERSION, packaged: true, platform: 'win32', arch: 'x64',
+      obsoleteBundledProfileHashes: [obsoleteHash],
+    })
+    expect(customLoaded?.manifest.configVersion).toBe(4)
+    expect(customLoaded?.manifest.tenantId).toBe('custom')
+    expect(readFileSync(stable, 'utf8')).toBe(custom.bundle)
+  })
+
   it('rejects a tampered bundled profile without seeding the stable directory', () => {
     const { privateKey, publicBase64 } = keyPair()
     const resources = tempDir('dsh-tenant-resources-')

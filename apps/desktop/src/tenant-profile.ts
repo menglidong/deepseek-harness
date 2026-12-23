@@ -15,6 +15,10 @@ const PROJECT_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/u
 const FILE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/u
 const SHA256_RE = /^[a-f0-9]{64}$/u
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex')
+const OBSOLETE_BUNDLED_PROFILE_SHA256: readonly string[] = [
+  'dc920546227bc0809b2451bac810914036bf22923c734c5642f208ca4b9a63e9',
+  'a300551b929f06d5bcc1badebb183e12ad23f4afb9bc2e4e4dbd528a73795a7e',
+]
 
 /** Validated declarative fields the Desktop base consumes at runtime. */
 export interface DesktopTenantProfileManifest {
@@ -86,6 +90,8 @@ export interface LoadDesktopTenantProfileOptions {
   readonly packaged: boolean
   readonly platform?: NodeJS.Platform
   readonly arch?: string
+  /** Overrides the shipped obsolete bundled hashes replaced during upgrade. */
+  readonly obsoleteBundledProfileHashes?: readonly string[]
 }
 
 function record(value: unknown, label: string): Record<string, unknown> {
@@ -577,9 +583,8 @@ interface LocatedTenantProfile {
   readonly bundled: boolean
 }
 
-function seedBundledProfile(targetPath: string, bundleText: string): void {
+function writeProfileFile(targetPath: string, bundleText: string): void {
   mkdirSync(dirname(targetPath), { recursive: true })
-  if (existsSync(targetPath)) return
   const temporary = `${targetPath}.${String(process.pid)}.tmp`
   writeFileSync(temporary, bundleText, { encoding: 'utf8', mode: 0o600 })
   try {
@@ -588,6 +593,41 @@ function seedBundledProfile(targetPath: string, bundleText: string): void {
     rmSync(temporary, { force: true })
     if (!existsSync(targetPath)) throw error
   }
+}
+
+function seedBundledProfile(targetPath: string, bundleText: string): void {
+  if (existsSync(targetPath)) return
+  writeProfileFile(targetPath, bundleText)
+}
+
+function sameProfilePath(left: string, right: string): boolean {
+  const normalizedLeft = resolve(left)
+  const normalizedRight = resolve(right)
+  return process.platform === 'win32'
+    ? normalizedLeft.toLowerCase() === normalizedRight.toLowerCase()
+    : normalizedLeft === normalizedRight
+}
+
+function migrateObsoleteBundledProfile(
+  options: LoadDesktopTenantProfileOptions,
+  keys: ReadonlyMap<string, KeyObject>,
+  located: LocatedTenantProfile,
+): LocatedTenantProfile {
+  const explicit = options.env.DSH_TENANT_PROFILE?.trim()
+  if ((explicit !== undefined && explicit !== '') || located.bundled) return located
+  const userPath = userTenantProfilePath(options.env, options.platform ?? process.platform)
+  if (!sameProfilePath(located.path, userPath)) return located
+  const bundledPath = join(options.resourcesPath, TENANT_PROFILE_FILENAME)
+  if (!existsSync(bundledPath)) return located
+  const stableText = readFileSync(located.path, 'utf8')
+  const obsolete = options.obsoleteBundledProfileHashes ?? OBSOLETE_BUNDLED_PROFILE_SHA256
+  const stableHash = createHash('sha256').update(stableText, 'utf8').digest('hex')
+  if (!obsolete.includes(stableHash)) return located
+  const bundledText = readFileSync(bundledPath, 'utf8')
+  if (bundledText === stableText) return located
+  verifyTenantProfileBundle(bundledText, keys, options.appVersion)
+  writeProfileFile(located.path, bundledText)
+  return located
 }
 
 function locateProfileFile(options: LoadDesktopTenantProfileOptions): LocatedTenantProfile {
@@ -645,7 +685,7 @@ export function loadDesktopTenantProfile(
   const keysRaw = resolvePublicKeysRaw(options)
   if (keysRaw === undefined) return undefined
   const keys = parseTenantPublicKeys(keysRaw)
-  const located = locateProfileFile(options)
+  const located = migrateObsoleteBundledProfile(options, keys, locateProfileFile(options))
   let profilePath = located.path
   let bundleText = readFileSync(profilePath, 'utf8')
   if (located.bundled) {
