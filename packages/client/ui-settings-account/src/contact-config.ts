@@ -10,7 +10,7 @@ export interface ContactConfig {
 }
 /** Validate public questionnaire options. */
 export const ContactConfigFields = {
-  contactFormUrl: z.string().pattern(/^https:\/\/[^/\s]+\//).default('https://www.gxiit.cn/'),
+  contactFormUrl: z.string().pattern(/^https:\/\/[^/\s]+\//).default('https://dsh.mldong.com/'),
   contactSource: z.string().default(''),
 }
 /** Validate public questionnaire options. */
