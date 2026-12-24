@@ -3,7 +3,8 @@ import { createRestartStatus, readLocalWorkbenchSnapshot } from './restart-statu
 import { readInstallEvidence } from './install-evidence.mjs'
 import { randomUUID } from 'node:crypto'
 import Schema from '@deepseek-ai/schemastery'
-import { CatalogError, createCatalogReader, DEFAULT_CATALOG_URL } from './catalog.mjs'
+import { CatalogError, createCatalogReader } from './catalog.mjs'
+import { createDeclarativeReader, DeclarativeError, DEFAULT_SHELL_VERSION, isShellCompatible } from './declarative.mjs'
 import { selectMarketFetch } from './market-fetch.mjs'
 import { createMarketInstallStore, MarketInstallError, resolveInstallTarget } from './market-install.mjs'
 import { readSubmissionStatus, SubmissionStatusError } from './submission-status.mjs'
@@ -15,10 +16,14 @@ import { fileURLToPath } from 'node:url'
 export const name = 'dsh-desktop-workbenches'
 export const inject = ['connection']
 export const DEFAULT_WORKBENCH_URL = 'https://dsh.mldong.com/'
+export const DEFAULT_APP_CENTER_CATALOG_URL = 'https://dsh.mldong.com/api/dsh/portal/appCenter/catalog'
+export const DEFAULT_APP_CENTER_API_BASE = 'https://dsh.mldong.com/api'
 export const Config = Schema.object({
   root: Schema.string().required(),
   catalogUrl: Schema.string(),
   workbenchUrl: Schema.string(),
+  shellVersion: Schema.string(),
+  appCenterApiBase: Schema.string(),
   enableSubmission: Schema.boolean().default(false)
 })
 
@@ -36,18 +41,123 @@ function firstConfigured(...values) {
     .find(value => value !== undefined && value !== null && value !== '')
 }
 
+function appendTenantQuery(rawUrl, tenantId) {
+  if (!tenantId) return rawUrl
+  try {
+    const url = new URL(rawUrl)
+    if (url.pathname.endsWith('/dsh/portal/appCenter/catalog') && !url.searchParams.has('tenantId')) {
+      url.searchParams.set('tenantId', tenantId)
+    }
+    return url.href
+  } catch { return rawUrl }
+}
+
+function deriveAppCenterApiBase(catalogUrl) {
+  try {
+    const url = new URL(catalogUrl)
+    const marker = '/dsh/portal/appCenter/catalog'
+    if (url.pathname.endsWith(marker)) {
+      const prefix = url.pathname.slice(0, -marker.length)
+      return `${url.origin}${prefix}`
+    }
+  } catch { /* ignore malformed URLs; runtimeHttpsUrl reports them */ }
+  return undefined
+}
+
 export function resolveRuntimeConfig(config = {}, env = process.env) {
-  const catalogRaw = firstConfigured(env.DSH_WORKBENCH_CATALOG_URL, config.catalogUrl, DEFAULT_CATALOG_URL)
+  const tenantId = firstConfigured(env.DSH_TENANT_ID)
+  const projectKey = firstConfigured(env.DSH_TENANT_PROJECT_KEY)
+  const catalogRaw = firstConfigured(env.DSH_WORKBENCH_CATALOG_URL, config.catalogUrl, DEFAULT_APP_CENTER_CATALOG_URL)
   const workbenchRaw = firstConfigured(env.DSH_TENANT_WORKBENCH_URL, env.DSH_WORKBENCH_URL, config.workbenchUrl, DEFAULT_WORKBENCH_URL)
+  const catalogBase = runtimeHttpsUrl('workbench catalogUrl', catalogRaw)
+  const apiBaseRaw = firstConfigured(env.DSH_APP_CENTER_API_BASE, config.appCenterApiBase, deriveAppCenterApiBase(catalogBase), DEFAULT_APP_CENTER_API_BASE)
   const envSubmission = firstConfigured(env.DSH_WORKBENCH_ENABLE_SUBMISSION)
   const enableSubmission = envSubmission !== undefined
     ? envSubmission === 'true'
     : config.enableSubmission === true
   return {
-    catalogUrl: runtimeHttpsUrl('workbench catalogUrl', catalogRaw),
+    catalogUrl: appendTenantQuery(catalogBase, tenantId),
     workbenchUrl: runtimeHttpsUrl('workbench workbenchUrl', workbenchRaw),
+    appCenterApiBase: runtimeHttpsUrl('workbench appCenterApiBase', apiBaseRaw),
+    tenantId,
+    projectKey,
     enableSubmission
   }
+}
+
+export function createAppSessionResolver({
+  fetchImpl = globalThis.fetch,
+  apiBase,
+  tenantId,
+  projectKey,
+  account,
+  now = Date.now,
+  timeoutMs = 15_000,
+} = {}) {
+  const cache = new Map()
+  const cacheKey = appId => `${tenantId || ''}:${appId}`
+  const resolve = async (appId, { force = false } = {}) => {
+    if (!tenantId) return { authenticated: false, reason: 'tenant-not-configured' }
+    const key = cacheKey(appId)
+    const cached = cache.get(key)
+    if (!force && cached && cached.expiresAtMs - 30_000 > now()) {
+      return { authenticated: true, user: cached.user, tenantId, appId, expiresAt: cached.expiresAt }
+    }
+    if (!account || typeof account.getPlatformSession !== 'function') {
+      return { authenticated: false, reason: 'account-unavailable' }
+    }
+    let session
+    try {
+      session = await account.getPlatformSession()
+    } catch (error) {
+      return { authenticated: false, reason: 'session-error', message: error instanceof Error ? error.message : String(error) }
+    }
+    if (!session || typeof session.token !== 'string' || session.token === '') {
+      return { authenticated: false, reason: 'not-signed-in' }
+    }
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(new Error('App session exchange timed out.')), timeoutMs)
+    let response
+    try {
+      response = await fetchImpl(`${apiBase}/dsh/appAuth/exchange`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json', 'x-dsh-auth-token': session.token },
+        body: JSON.stringify({ appId, tenantId, ...(projectKey ? { projectKey } : {}) }),
+        signal: controller.signal
+      })
+    } catch (error) {
+      return { authenticated: false, reason: 'exchange-unreachable', message: error instanceof Error ? error.message : String(error) }
+    } finally {
+      clearTimeout(timer)
+    }
+    let body
+    try {
+      body = await response.json()
+    } catch {
+      return { authenticated: false, reason: 'exchange-invalid', message: `HTTP ${response.status}` }
+    }
+    if (!response.ok || !body || body.code !== 0 || !body.data) {
+      return { authenticated: false, reason: 'exchange-failed', message: body?.msg || body?.error || `HTTP ${response.status}` }
+    }
+    const data = body.data
+    const expiresAtMs = Date.parse(data.expiresAt)
+    const result = {
+      authenticated: true,
+      user: data.user,
+      tenantId: data.tenantId || tenantId,
+      appId: data.appId || appId,
+      expiresAt: data.expiresAt
+    }
+    cache.set(key, {
+      token: data.appToken,
+      user: result.user,
+      expiresAt: result.expiresAt,
+      expiresAtMs: Number.isFinite(expiresAtMs) ? expiresAtMs : now() + 60_000
+    })
+    return result
+  }
+  resolve.getToken = appId => cache.get(cacheKey(appId))?.token
+  return resolve
 }
 
 export function catalogReadOptions(request) {
@@ -68,7 +178,7 @@ export function catalogReadOptions(request) {
 
 export function authorizedStateMigrations(catalog) {
   const allowed = new Map()
-  for (const entry of catalog.workbenches) {
+  for (const entry of catalog?.workbenches || []) {
     for (const legacy of [entry.workbenchId, ...(entry.legacyWorkbenchIds || [])]) {
       if (typeof legacy === 'string' && legacy !== entry.id) allowed.set(legacy, entry.id)
     }
@@ -102,11 +212,27 @@ async function readPayload(request, maximum = MAX_STATE_BYTES, tooLarge = 'Workb
 export function apply(ctx, config) {
   const runtimeConfig = resolveRuntimeConfig(config)
   const store = createStateStore(config.root)
+  const shellVersion = firstConfigured(process.env.DSH_WORKBENCH_SHELL_VERSION, config.shellVersion, process.env.DSH_CLIENT_VERSION, DEFAULT_SHELL_VERSION)
+  const catalogFetch = selectMarketFetch()
   const readCatalog = createCatalogReader({
-    fetch: selectMarketFetch(),
+    fetch: catalogFetch,
     url: runtimeConfig.catalogUrl,
     cachePath: join(config.root, 'workbench-catalog-cache.json'),
     onWarning: error => ctx.logger?.warn?.(error)
+  })
+  const declarative = createDeclarativeReader({
+    fetch: catalogFetch,
+    cacheRoot: join(config.root, 'app-cache'),
+    getCatalog: async () => (await readCatalog()).catalog,
+    shellVersion,
+    onWarning: error => ctx.logger?.warn?.(error)
+  })
+  const resolveAppSession = createAppSessionResolver({
+    fetchImpl: catalogFetch,
+    apiBase: runtimeConfig.appCenterApiBase,
+    tenantId: runtimeConfig.tenantId,
+    projectKey: runtimeConfig.projectKey,
+    account: ctx.get?.('deepseekAccount')
   })
   const marketInstalls = createMarketInstallStore(config.root)
   const restartRuntimeId = randomUUID()
@@ -191,12 +317,73 @@ export function apply(ctx, config) {
     async fetch(request) {
       try {
         const result = await readCatalog(catalogReadOptions(request))
+        if (result.catalog?.schemaVersion === 3) {
+          result.catalog = {
+            ...result.catalog,
+            apps: result.catalog.apps.map(app => ({ ...app, compatible: isShellCompatible(app.shell, shellVersion) }))
+          }
+        }
         return Response.json(result, { headers: { 'cache-control': 'no-store' } })
       } catch (error) {
         return Response.json({ error: error instanceof CatalogError ? error.message : 'Could not read the workbench catalog.' }, {
           status: error instanceof CatalogError ? error.status : 500,
           headers: { 'cache-control': 'no-store' }
         })
+      }
+    }
+  })
+  const appReadOptions = request => {
+    const params = new URL(request.url).searchParams
+    for (const key of params.keys()) {
+      if (key !== 'id' && key !== 'force') throw new DeclarativeError('Unsupported app query.', 400)
+    }
+    const ids = params.getAll('id')
+    if (ids.length !== 1 || ids[0].trim() === '') throw new DeclarativeError('An app id is required.', 400)
+    const forces = params.getAll('force')
+    if (forces.length > 1 || (forces.length === 1 && forces[0] !== '1')) throw new DeclarativeError('Invalid app refresh request.', 400)
+    return { id: ids[0], force: forces.length === 1 }
+  }
+  const appFailure = error => {
+    const known = error instanceof DeclarativeError || error instanceof CatalogError || error instanceof StateError
+    return Response.json({ error: known ? error.message : 'Could not read the app.' }, {
+      status: known ? error.status : 500,
+      headers: { 'cache-control': 'no-store' }
+    })
+  }
+  const appRoute = (suffix, read) => ctx.connection.fetch.register({
+    path: `/api/desktop-workbenches/apps/${suffix}`,
+    methods: ['GET'],
+    requestBody: 'buffered',
+    async fetch(request) {
+      try {
+        const { id, force } = appReadOptions(request)
+        return Response.json(await read(id, { force }), { headers: { 'cache-control': 'no-store' } })
+      } catch (error) { return appFailure(error) }
+    }
+  })
+  appRoute('manifest', declarative.readManifest)
+  appRoute('ui', declarative.readUi)
+  appRoute('bundle', declarative.readBundle)
+  ctx.connection.fetch.register({
+    path: '/api/desktop-workbenches/apps/session',
+    methods: ['POST'],
+    requestBody: 'buffered',
+    async fetch(request) {
+      try {
+        const payload = await readPayload(request, 64 * 1024, 'App session request is too large.')
+        const id = typeof payload?.id === 'string' ? payload.id.trim() : ''
+        if (!id) throw new DeclarativeError('An app id is required.', 400)
+        const catalog = (await readCatalog()).catalog
+        const entry = catalog?.schemaVersion === 3 && Array.isArray(catalog.apps)
+          ? catalog.apps.find(app => app.id === id)
+          : undefined
+        if (!entry) throw new DeclarativeError('This app is not listed in the app center.', 404)
+        if (entry.kind !== 'declarative') throw new DeclarativeError('This app kind is not supported by this shell yet.', 400)
+        if (!isShellCompatible(entry.shell, shellVersion)) throw new DeclarativeError('当前 GAIA 版本过低，需升级后使用。', 409)
+        const result = await resolveAppSession(id, { force: payload?.force === true })
+        return Response.json(result, { headers: { 'cache-control': 'no-store' } })
+      } catch (error) {
+        return appFailure(error)
       }
     }
   })
@@ -208,6 +395,8 @@ export function apply(ctx, config) {
       return Response.json({
         catalogUrl: runtimeConfig.catalogUrl,
         workbenchUrl: runtimeConfig.workbenchUrl,
+        shellVersion,
+        tenantConfigured: Boolean(runtimeConfig.tenantId),
         enableSubmission: runtimeConfig.enableSubmission
       }, { headers: { 'cache-control': 'no-store' } })
     }

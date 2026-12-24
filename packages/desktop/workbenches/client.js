@@ -160,7 +160,8 @@ Start by asking for the first piece of information still missing.`,
       '不能改变已有会话的工作台归属。': 'This session is already linked to a different workbench.', '会话不属于当前工作台。': 'This session does not belong to the current workbench.', '创建会话需要业务项目文件夹。': 'A project folder is required to create a session.',
       '卸载原生插件失败。': 'Could not uninstall the plugin.', '卸载原生插件未生效。': 'Plugin uninstallation did not take effect.', '原生插件卸载服务不可用。': 'The plugin uninstaller is unavailable.', '原生插件卸载服务不可用，请重启后重试。': 'The plugin uninstaller is unavailable. Restart and retry.', '另一个工作台正在安装，请稍候。': 'Another workbench is installing. Please wait.',
       '工作区当前不可用。': 'This workspace is unavailable.', '工作台功能已关闭。': 'Workbenches are turned off.', '工作台安装状态尚未确认，不能移除残留记录。': 'Installation status is not yet confirmed. The stale record cannot be removed.', '工作台已在其他窗口更新，请重新加载后再操作。': 'This workbench changed in another window. Reload and try again.', '工作台已移除或不可用。': 'This workbench was removed or is unavailable.', '工作台当前不可用。': 'This workbench is unavailable.', '工作台插件已关闭，请先开启。': 'The workbench plugin is off. Turn it on first.', '工作台插件已安装，但启动后未注册。请重新加载或重试安装。': 'The workbench plugin is installed but did not register on startup. Reload or retry installation.', '工作台插件当前不可用。': 'The workbench plugin is unavailable.', '工作台更改尚未保存，请先重新加载。': 'Workbench changes were not saved. Reload first.',
-      '市场安装记录无效。': 'The market installation record is invalid.', '当前安装方式不支持应用内卸载。请使用原安装方式移除，并重启 Harness。': 'This installation cannot be uninstalled in the app. Remove it using the original installation method, then restart Harness.', '插件状态切换失败。': 'Could not change plugin state.', '无法切换插件状态。': 'Could not change plugin state.', '无法定位此插件的安装来源。请使用原安装方式移除，并重启 Harness。': 'The plugin installation source cannot be located. Remove it using the original method, then restart Harness.', '无法确定此工作台的原生插件状态。': 'Could not determine this workbench plugin status.', '暂时无法读取插件状态，请重启后重试。': 'Could not read plugin status. Restart and retry.', '未找到可卸载的原生插件，请检查安装来源。': 'No uninstallable plugin was found. Check its installation source.', '本机工作台版本高于市场版本，已取消安装以避免降级。': 'The installed workbench is newer than the market version. Installation was cancelled to avoid a downgrade.', '此会话已属于另一个工作台，不能重新绑定。': 'This session already belongs to another workbench and cannot be relinked.', '此工作区已从当前工作台移除。请重新添加该文件夹。': 'This workspace was removed from the current workbench. Add its folder again.', '此工作台的原生插件当前不可卸载。': 'This workbench plugin cannot be uninstalled.', '此插件由宿主管理，不能在工作台市场内卸载。': 'This plugin is managed by the host and cannot be uninstalled from the Workbench Market.', '请先打开可用的工作台。': 'Open an available workbench first.', '请先打开工作台。': 'Open a workbench first.', '请先添加可用的工作台。': 'Add an available workbench first.', '这个工作台已不在工作台市场中。': 'This workbench is no longer in the market.'
+      '市场安装记录无效。': 'The market installation record is invalid.', '当前安装方式不支持应用内卸载。请使用原安装方式移除，并重启 Harness。': 'This installation cannot be uninstalled in the app. Remove it using the original installation method, then restart Harness.', '插件状态切换失败。': 'Could not change plugin state.', '无法切换插件状态。': 'Could not change plugin state.', '无法定位此插件的安装来源。请使用原安装方式移除，并重启 Harness。': 'The plugin installation source cannot be located. Remove it using the original method, then restart Harness.', '无法确定此工作台的原生插件状态。': 'Could not determine this workbench plugin status.', '暂时无法读取插件状态，请重启后重试。': 'Could not read plugin status. Restart and retry.', '未找到可卸载的原生插件，请检查安装来源。': 'No uninstallable plugin was found. Check its installation source.', '本机工作台版本高于市场版本，已取消安装以避免降级。': 'The installed workbench is newer than the market version. Installation was cancelled to avoid a downgrade.', '此会话已属于另一个工作台，不能重新绑定。': 'This session already belongs to another workbench and cannot be relinked.', '此工作区已从当前工作台移除。请重新添加该文件夹。': 'This workspace was removed from the current workbench. Add its folder again.', '此工作台的原生插件当前不可卸载。': 'This workbench plugin cannot be uninstalled.', '此插件由宿主管理，不能在工作台市场内卸载。': 'This plugin is managed by the host and cannot be uninstalled from the Workbench Market.', '请先打开可用的工作台。': 'Open an available workbench first.', '请先打开工作台。': 'Open a workbench first.', '请先添加可用的工作台。': 'Add an available workbench first.', '这个工作台已不在工作台市场中。': 'This workbench is no longer in the market.',
+      '应用中心': 'App Center', '声明式应用': 'Declarative app', '需升级 GAIA': 'Update GAIA', '当前 GAIA 版本过低，需升级后使用。': 'This app requires a newer GAIA version.', '打开': 'Open', '启用': 'Enable', '停用': 'Disable', '暂不支持': 'Not supported yet', '正在加载应用…': 'Loading app…', '应用加载失败': 'App failed to load', '当前壳暂不支持此应用。': 'This app is not supported by this shell yet.', '这会移除该应用和左侧固定入口，已有会话、项目文件和工作台笔记都会保留。': 'This removes the app and its sidebar shortcut. Sessions, project files, and notes are preserved.', '由应用中心提供，免安装、免重启。': 'Provided by the App Center. No installation or restart required.', '重置进度': 'Reset progress', '已完成': 'Completed', '加载中…': 'Loading…'
     }
     const localeActive = () => hostLocale?.getSnapshot?.().active || 'zh'
     // The Desktop bundles ship zh/en copy only. Harness 0.2.2 added locales
@@ -196,6 +197,8 @@ Start by asking for the first piece of information still missing.`,
     const CATALOG_API = '/api/desktop-workbenches/catalog'
     const CLIENT_CONFIG_API = '/api/desktop-workbenches/client-config'
     const MARKET_INSTALLS_API = '/api/desktop-workbenches/market-installs'
+    const APP_BUNDLE_API = '/api/desktop-workbenches/apps/bundle'
+    const APP_SESSION_API = '/api/desktop-workbenches/apps/session'
     const DEFAULT_WORKBENCH_URL = 'https://dsh.mldong.com/'
     const isGitHubUrl = (value) => typeof value === 'string' && /^https:\/\/github\.com\//i.test(value)
     const NATIVE_STATUS = { idle: 'idle', ready: 'ready', unavailable: 'unavailable' }
@@ -331,6 +334,10 @@ Start by asking for the first piece of information still missing.`,
         this.knownProviders = readKnownProviders()
         this.introducedLocal = readIntroducedLocal()
         this.remoteCatalog = []
+        this.declarativeCatalog = new Map()
+        this.declarativeBundles = new Map()
+        this.declarativeSessions = new Map()
+        this.catalogMode = 'v2'
         // The market's own category list; submissions choose from it.
         this.marketCategories = []
         this.catalogLoaded = false
@@ -414,6 +421,7 @@ Start by asking for the first piece of information still missing.`,
         return bundle && bundle.installed !== false ? install : null
       }
       marketInstallUnconfirmed(entry) {
+        if (entry.kind === 'declarative') return false
         const unconfirmed = (id, name) => this.firstMarketInstall === id || this.marketInstallFailureFor(id, name)?.kind === 'install'
         if (unconfirmed(entry.catalogId || entry.id, this.pluginFor(entry))) return true
         // A provider can register before its market receipt arrives. Do not
@@ -434,6 +442,7 @@ Start by asking for the first piece of information still missing.`,
         return { kind: 'install', message: outcome.error?.diagnostic || outcome.error?.message || '工作台插件当前不可用。' }
       }
       originFor(entry) {
+        if (entry.kind === 'declarative') return 'declarative'
         const id = entry.catalogId || entry.id
         if (this.pendingRestart.has(id) || this.pendingReload.has(id)) return 'market'
         return this.packageEvidence?.[this.pluginFor(entry)]?.origin || 'unknown'
@@ -444,6 +453,7 @@ Start by asking for the first piece of information still missing.`,
         return risk === 'local' || risk === 'modified' ? risk : null
       }
       isLocalEntry(entry) {
+        if (entry.kind === 'declarative') return false
         const origin = this.originFor(entry)
         if (origin !== 'unknown') return origin === 'local'
         const id = entry.catalogId || entry.id
@@ -461,6 +471,7 @@ Start by asking for the first piece of information still missing.`,
         return { ...display, version: this.installedVersionFor(entry), origin: this.originFor(entry) }
       }
       pluginFor(entry) {
+        if (entry.kind === 'declarative') return null
         // A disabled native bundle unloads its provider. The market package name
         // remains available on the listing even when no install record exists.
         return this.installRecordFor(entry.catalogId || entry.id)?.pluginName || entry.sourcePackage || entry.distribution?.name || this.knownProviders[entry.catalogId || entry.id]?.sourcePackage || null
@@ -474,6 +485,7 @@ Start by asking for the first piece of information still missing.`,
         return entries.some((entry) => entry.id !== id && this.state.added.includes(entry.id) && entry.installed && this.pluginFor(entry) === source)
       }
       activationFor(entry) {
+        if (entry.kind === 'declarative') return entry.compatible === false ? 'unknown' : 'on'
         if (this.marketInstallUnconfirmed(entry)) return 'unknown'
         const name = this.pluginFor(entry)
         if (!name || this.native.status !== NATIVE_STATUS.ready) return 'unknown'
@@ -481,12 +493,14 @@ Start by asking for the first piece of information still missing.`,
         return bundle ? bundle.error ? 'unknown' : bundle.enabled ? 'on' : 'off' : 'unknown'
       }
       installedVersionFor(entry) {
+        if (entry.kind === 'declarative') return entry.version
         const catalogId = entry.catalogId || entry.id
         const name = this.pluginFor(entry)
         const bundle = name && this.native.bundles[name]
         return (bundle?.installed !== false && bundle?.version) || this.packageEvidence?.[name]?.version || entry.installedMetadata?.version || (entry.listed ? undefined : entry.version)
       }
       updateAvailableFor(entry) {
+        if (entry.kind === 'declarative') return false
         const catalogId = entry.catalogId || entry.id
         if (!entry.listed || !entry.distribution || this.pendingRestart.has(catalogId) || this.pendingReload.has(catalogId) || this.installing === catalogId) return false
         const name = this.pluginFor(entry)
@@ -716,7 +730,7 @@ Start by asking for the first piece of information still missing.`,
       }
       marketCatalog() {
         const matched = new Set()
-        const providers = [...this.catalog.values()]
+        const providers = [...this.catalog.values()].filter(entry => entry.kind !== 'declarative' && !entry.declarative)
         const moduleFailures = new Map((this.ctx.modules?.entries?.state?.getSnapshot?.().failures || []).map((failure) => [failure.id, failure.message]))
         const remote = this.remoteCatalog.map((item) => {
           const provider = this.removedWorkbenchIds.has(item.id) ? undefined : this.catalog.get(item.id)
@@ -789,6 +803,41 @@ Start by asking for the first piece of information still missing.`,
           if (this.hasUsablePackageAlias(id, remote)) continue
           remote.push({ ...remembered, id, catalogId: id, installedMetadata: remembered, listed: false, local: this.packageEvidence?.[remembered.sourcePackage]?.origin === 'local', installed: !!bundle,
             loadFailure: !bundle && this.native.status === NATIVE_STATUS.ready ? '工作台插件当前不可用。' : '' })
+        }
+        for (const app of this.declarativeCatalog.values()) {
+          const runtime = this.catalog.get(app.id)
+          const supported = app.kind === 'declarative'
+          const incompatible = app.compatible === false
+          remote.push({
+            ...app,
+            ...(runtime?.Component ? { Component: runtime.Component } : {}),
+            id: app.id,
+            catalogId: app.id,
+            kind: app.kind || 'declarative',
+            title: app.title,
+            titleEn: app.titleEn,
+            category: app.categoryName || app.categoryId,
+            categoryId: app.categoryId,
+            categoryNames: app.categoryNames,
+            description: app.description,
+            descriptionEn: app.descriptionEn,
+            author: app.author,
+            owner: app.author,
+            repository: app.repository || '',
+            screenshots: app.screenshots || [],
+            avatar: app.avatar || '',
+            version: app.version,
+            listedVersion: app.version,
+            installedVersion: app.version,
+            listed: true,
+            local: false,
+            source: 'internal',
+            installed: this.state.added.includes(app.id),
+            pendingRestart: false,
+            pendingReload: false,
+            loadFailure: incompatible ? '当前 GAIA 版本过低，需升级后使用。' : !supported ? '当前壳暂不支持此应用。' : '',
+            failureKind: incompatible || !supported ? 'load' : ''
+          })
         }
         return remote
       }
@@ -876,6 +925,11 @@ Start by asking for the first piece of information still missing.`,
             title: provider.title, description: provider.description, category: provider.category,
             repository: provider.repository, icon: provider.icon, screenshot: provider.screenshot,
             screenshots: provider.screenshots, author: provider.author, version: provider.version }
+        }
+        for (const [id, app] of this.declarativeCatalog) {
+          if (app.kind !== 'declarative') continue
+          const Component = props => h(DeclarativePanel, { ...props, app })
+          catalog.set(id, { ...app, id, declarative: true, Component, sourcePackage: 'declarative:' + id })
         }
         try { window.localStorage?.setItem(KNOWN_PROVIDERS_KEY, JSON.stringify(this.knownProviders)) } catch {}
         this.catalog = catalog
@@ -966,7 +1020,7 @@ Start by asking for the first piece of information still missing.`,
         this.snapshot = { state: this.state, localInstall: this.localInstall, drafts: Object.fromEntries(this.draftNotes), ready: this.ready, error, errorDiagnostic: error ? this.errorDiagnostic || '' : '', errorDismissed: this.errorDismissed,
 
           catalogLoaded: this.catalogLoaded, catalogError: this.catalogError, catalogStale: this.catalogStale, catalogRefreshing: this.catalogRefreshing, checkingUpdates: this.checkingUpdates, pending: this.pending, marketOpen: this.marketOpen,
-          registrationFailures: [...this.registrationFailures.values()], catalog, categories: this.marketCategories, clientConfig: this.clientConfig, installs: this.installs, installing: this.installing || this.firstMarketInstall, native: this.native, togglingPlugin: this.togglingPlugin, removingPlugin: this.removingPlugin, removedWorkbenchIds: [...this.removedWorkbenchIds], restartNeeded: this.restartNeeded, restartReasons: this.restartReasons(), installationDrift: this.installationDrift, reloadNeeded: this.reloadNeeded, switcherHint: this.switcherHint === true }
+          registrationFailures: [...this.registrationFailures.values()], catalogMode: this.catalogMode, catalog, categories: this.marketCategories, clientConfig: this.clientConfig, installs: this.installs, installing: this.installing || this.firstMarketInstall, native: this.native, togglingPlugin: this.togglingPlugin, removingPlugin: this.removingPlugin, removedWorkbenchIds: [...this.removedWorkbenchIds], restartNeeded: this.restartNeeded, restartReasons: this.restartReasons(), installationDrift: this.installationDrift, reloadNeeded: this.reloadNeeded, switcherHint: this.switcherHint === true }
         for (const listener of this.listeners) listener()
       }
       report(error) {
@@ -1003,11 +1057,52 @@ Start by asking for the first piece of information still missing.`,
         if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`)
         if (!data.catalog) return null
         const categories = new Map(data.catalog.categories.map(category => [category.id, category.name]))
+        const categoryList = data.catalog.categories.map(({ id, name }) => ({ id, name: name.zh, ...(name.en ? { names: name } : {}) }))
+        if (data.catalog.schemaVersion === 3) {
+          return {
+            schemaVersion: 3,
+            entries: data.catalog.apps.map(app => {
+              const categoryId = app.category || 'other'
+              return {
+                ...app,
+                nameZh: app.name?.zh || app.id,
+                categoryId,
+                categoryName: categories.get(categoryId)?.zh || categoryId,
+                categoryNames: categories.get(categoryId),
+                title: app.name?.zh || app.id,
+                titleEn: app.name?.en || app.name?.zh || app.id,
+                description: app.description?.zh || '',
+                descriptionEn: app.description?.en || app.description?.zh || '',
+                author: app.publisher?.name || app.id.split('/')[0] || app.id,
+                repository: app.publisher?.url || '',
+                avatar: app.assets?.icon || '',
+                screenshots: app.assets?.screenshots?.map(image => image.url) || (app.assets?.cover ? [app.assets.cover] : []),
+                declarative: app.kind === 'declarative'
+              }
+            }),
+            categories: categoryList,
+            stale: data.stale === true
+          }
+        }
         return {
-          entries: data.catalog.workbenches.map(entry => ({ ...entry, categoryName: categories.get(entry.category)?.zh || entry.category, categoryNames: categories.get(entry.category) })),
-          categories: data.catalog.categories.map(({ id, name }) => ({ id, name: name.zh, ...(name.en ? { names: name } : {}) })),
+          schemaVersion: 2,
+          entries: data.catalog.workbenches.map(entry => ({ ...entry, kind: 'legacy-plugin', declarative: false, categoryName: categories.get(entry.category)?.zh || entry.category, categoryNames: categories.get(entry.category) })),
+          categories: categoryList,
           stale: data.stale === true
         }
+      }
+      applyCatalog(catalog) {
+        if (catalog.schemaVersion === 3) {
+          this.catalogMode = 'v3'
+          this.remoteCatalog = []
+          this.declarativeCatalog = new Map(catalog.entries.map(entry => [entry.id, entry]))
+        } else {
+          this.catalogMode = 'v2'
+          this.remoteCatalog = catalog.entries
+          this.declarativeCatalog = new Map()
+        }
+        this.marketCategories = catalog.categories
+        this.declarativeBundles = new Map()
       }
       refreshCatalog() {
         if (this.catalogRefresh) return this.catalogRefresh
@@ -1019,8 +1114,7 @@ Start by asking for the first piece of information still missing.`,
             if (!catalog) throw new Error('在线市场暂时无法读取，仍可使用已安装的工作台。 ')
             this.catalogRevision++
             this.catalogLoaded = true
-            this.remoteCatalog = catalog.entries
-            this.marketCategories = catalog.categories
+            this.applyCatalog(catalog)
             this.catalogError = ''
             this.catalogStale = catalog.stale
             // A catalog refresh updates discovery metadata only. It must not
@@ -1218,6 +1312,13 @@ Start by asking for the first piece of information still missing.`,
         return { removable: true, reason: '' }
       }
       async removeWorkbench(id) {
+        const declarative = this.catalog.get(id)
+        if (declarative?.kind === 'declarative') {
+          this.declarativeBundles.delete(id)
+          await this.remove(id)
+          this.publish()
+          return
+        }
         // Market installs use their recorded package identity. Other workbenches
         // must resolve to a removable native bundle before their record is cleared.
         const catalogId = this.marketInstallFor(id)
@@ -1281,8 +1382,7 @@ Start by asking for the first piece of information still missing.`,
           if (catalog?.error && catalogRevision === this.catalogRevision) this.catalogError = catalog.error instanceof Error ? catalog.error.message : String(catalog.error)
           else if (catalog && catalogRevision === this.catalogRevision) {
             this.catalogLoaded = true
-            this.remoteCatalog = catalog.entries
-            this.marketCategories = catalog.categories
+            this.applyCatalog(catalog)
             this.catalogError = ''
             this.catalogStale = false
           }
@@ -1421,6 +1521,53 @@ Start by asking for the first piece of information still missing.`,
         const source = this.sourcePackage()
         const provider = this.providers.get(source)
         return this.state.sessionBindings[sessionId] === this.identityForSource(source, provider?.repository, provider?.id)
+      }
+      async enableApp(id) {
+        if (!workbenchPreference.getSnapshot()) throw new Error('工作台功能已关闭。')
+        const entry = this.catalog.get(id)
+        if (!entry || entry.kind !== 'declarative') return this.open(id)
+        if (entry.compatible === false) throw new Error('当前 GAIA 版本过低，需升级后使用。')
+        if (!this.state.added.includes(id)) {
+          await this.commit((state) => {
+            if (!state.added.includes(id)) state.added.push(id)
+            if (!state.pinned.includes(id)) state.pinned.push(id)
+          })
+        }
+        return this.open(id)
+      }
+      setDeclarativeEnabled(id, enabled) {
+        if (enabled) {
+          return this.commit((state) => {
+            if (!state.added.includes(id)) state.added.push(id)
+            if (!state.pinned.includes(id)) state.pinned.push(id)
+          })
+        }
+        const active = this.state.active === id
+        return (active ? this.leave() : Promise.resolve()).then(() => this.remove(id))
+      }
+      async loadDeclarative(id, force = false) {
+        const entry = this.declarativeCatalog.get(id)
+        if (!entry || entry.kind !== 'declarative') throw new Error('当前壳暂不支持此应用。')
+        if (!force) {
+          const cached = this.declarativeBundles.get(id)
+          if (cached) return cached
+        }
+        const response = await this.request(`${APP_BUNDLE_API}?id=${encodeURIComponent(id)}${force ? '&force=1' : ''}`, { credentials: 'same-origin', cache: 'no-store' })
+        const data = await readWorkbenchJson(response)
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`)
+        const bundle = { manifest: data.manifest, ui: data.ui }
+        this.declarativeBundles.set(id, bundle)
+        return bundle
+      }
+      async resolveAppSession(id, force = false) {
+        const response = await this.request(APP_SESSION_API, {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, force })
+        })
+        const data = await readWorkbenchJson(response)
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`)
+        this.declarativeSessions.set(id, data)
+        return data
       }
       add(id) {
         const entry = this.catalog.get(id)
@@ -1580,6 +1727,7 @@ Start by asking for the first piece of information still missing.`,
       remove(id) {
         this.ctx.layout.beginNavigation()
         ++this.navigation
+        this.declarativeBundles.delete(id)
         return this.commit((state) => {
           state.added = state.added.filter((item) => item !== id)
           state.pinned = state.pinned.filter((item) => item !== id)
@@ -2079,7 +2227,40 @@ Start by asking for the first piece of information still missing.`,
       @container workbench-market (max-width:520px){.dshWbGrid{grid-template-columns:1fr}}
       @media(max-width:900px){.dshWbMarket{padding-bottom:40px;--dsh-wb-page-gutter:24px}.dshWbBusiness{min-width:180px}}
       @media(max-width:640px){.dshWbMarket{padding-bottom:40px;--dsh-wb-page-gutter:16px}.dshWbMarketHeader{flex-direction:column;margin:0;padding:20px 16px 22px}.dshWbMarketHeaderActions{width:100%;justify-content:flex-start}.dshWbCreate{flex:1;justify-content:center}.dshWbTabs{min-width:0}.dshWbTabs [role=tablist]{width:100%}.dshWbBody{flex-direction:column}.dshWbBusiness,.dshWbBusiness[data-side=left]{order:2;width:100%;max-width:none;min-width:0;max-height:35%;border-left:0;border-top:1px solid var(--dsw-alias-border-l2)}.dshWbBusiness textarea{min-height:100px}.dshWbGrid{grid-template-columns:1fr}.dshWbBrowseTools,.dshWbSearch{width:100%}.dshWbCategories{width:100%}.dshWbSteps{grid-template-columns:1fr}.dshWbConfirm .dshWbActions{flex-direction:column;align-items:stretch}.dshWbConfirm .dshWbActions .dshWbBtn{width:100%}}
-    `
+
+      .dshWbDeclarative{display:flex;flex-direction:column;gap:14px;padding:18px;height:100%;overflow:auto;box-sizing:border-box;color:inherit}
+      .dshWbDeclHeader h2{margin:0;font-size:20px;line-height:28px;font-weight:600}
+      .dshWbDeclHeader p{margin:0}
+      .dshWbDeclEyebrow{margin:0 0 6px!important;font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.55}
+      .dshWbDeclSession{margin-top:6px!important;font-size:12px;font-weight:600;color:var(--dsw-alias-color-success,#16a34a)}
+      .dshWbDeclCard{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}
+      .dshWbDeclCardHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+      .dshWbDeclCheck{display:flex;align-items:flex-start;gap:10px;cursor:pointer}
+      .dshWbDeclCheck input{margin-top:3px;accent-color:#2563eb}
+      .dshWbDeclCheck>span{display:flex;flex-direction:column;gap:2px;min-width:0}
+      .dshWbDeclCheck strong{font-size:13px;font-weight:600}
+      .dshWbDeclCheck .dshWbMuted{font-size:12px;line-height:18px}
+      .dshWbDeclActions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+      .dshWbDeclSuccess{margin:0;font-size:12px;color:#16a34a}
+      .dshWbDeclText{margin:0;font-size:13px;line-height:20px}
+      .dshWbDeclText-muted{color:var(--dsw-alias-label-secondary)}
+      .dshWbDeclText-success{color:#16a34a}.dshWbDeclText-warning{color:#d97706}.dshWbDeclText-danger{color:#dc2626}
+      .dshWbDeclLink{display:flex;flex-wrap:wrap;gap:6px;font-size:12px;align-items:center;margin:0}
+      .dshWbDeclLink a{color:#2563eb;text-decoration:none}
+      .dshWbDeclMetrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
+      .dshWbDeclMetric{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px}
+      .dshWbDeclMetric strong{font-size:18px;line-height:24px}
+      .dshWbDeclMetric span{font-size:12px}
+      .dshWbDeclTable{display:flex;flex-direction:column;gap:2px;font-size:12px;overflow:auto}
+      .dshWbDeclRow{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(80px,1fr);gap:8px;padding:7px 8px;border-bottom:1px solid var(--dsw-alias-border-l2)}
+      .dshWbDeclHead{font-weight:600}
+      .dshWbDeclRow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .dshWbDeclForm{gap:10px}
+      .dshWbDeclField{display:flex;flex-direction:column;gap:4px;font-size:12px}
+      .dshWbDeclField input[type=text],.dshWbDeclField input[type=number],.dshWbDeclField textarea,.dshWbDeclField select{width:100%;box-sizing:border-box;padding:6px 8px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:6px;color:inherit;font:inherit}
+      .dshWbDeclField textarea{min-height:72px;resize:vertical}
+      .dshWbDeclField input[type=checkbox]{width:16px;height:16px;align-self:flex-start;accent-color:#2563eb}
+      .dshWbDeclState{padding:24px;align-items:center;justify-content:center;font-size:13px}    `
     function ensureStyles() {
       const existing = document.querySelector('style[data-plugin-css="dsh-desktop-workbenches"]')
       if (existing) {
@@ -2556,6 +2737,8 @@ Start by asking for the first piece of information still missing.`,
               h(Button, { autoFocus: true, onClick: onClose }, tr('关闭'))
             ),
             h(ScreenshotGallery, { entry }),
+            entry.kind === 'declarative' && h('p', { className: 'dshWbMuted' }, tr('由应用中心提供，免安装、免重启。')),
+            entry.compatible === false && h('p', { className: 'dshWbDeclText dshWbDeclText-warning', role: 'status' }, tr('当前 GAIA 版本过低，需升级后使用。')),
             entry.description && h('p', null, entry.description),
             h(EntryMeta, { entry }),
             h('p', { className: 'dshWbMuted' }, both(`适用人群：${entry.audience || tr('暂无')}。${entry.requirements || ''}`, `Audience: ${entry.audienceEn || entry.audience || tr('暂无')}. ${entry.requirementsEn || entry.requirements || ''}`))
@@ -2577,7 +2760,7 @@ Start by asking for the first piece of information still missing.`,
             h('div', { className: 'dshWbActions' }, h(Button, { autoFocus: true, disabled, onClick: dismiss }, tr('取消')),
               h(Button, { primary: true, disabled, onClick: onConfirm }, tr('确认更新'))))), document.body)
     }
-    function ConfirmRemoveModal({ entry, disabled, uninstall, nativeUninstall, recordOnly, onCancel, onConfirm }) {
+    function ConfirmRemoveModal({ entry, disabled, uninstall, nativeUninstall, recordOnly, declarative, onCancel, onConfirm }) {
       const dialogRef = React.useRef(null)
       const dismiss = () => { if (!disabled) onCancel() }
       useDialogFocus(!!entry, dismiss, dialogRef)
@@ -2587,7 +2770,7 @@ Start by asking for the first piece of information still missing.`,
           h('div', { ref: dialogRef, className: 'dshWbModal dshWbConfirm', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-workbench-remove-title', 'aria-describedby': 'dsh-workbench-remove-description', tabIndex: -1, onClick: (event) => event.stopPropagation() },
             h('div', { className: 'dshWbConfirmIcon', 'aria-hidden': true }, h(MarketIcon, { name: 'remove', size: 18 })),
             h('h2', { id: 'dsh-workbench-remove-title', style: { fontSize: 18, lineHeight: '26px' } }, both(`${uninstall || nativeUninstall ? tr('卸载') : tr('移除')}「${entry.title || entry.id}」？`, `${uninstall || nativeUninstall ? tr('卸载') : tr('移除')} “${entry.title || entry.id}”?`)),
-            h('p', { id: 'dsh-workbench-remove-description', className: 'dshWbMuted' }, uninstall ? tr('这会卸载从市场安装的工作台，并移除左侧固定入口，重启 Harness 后生效。已有会话、项目文件和工作台笔记都会保留，之后重新安装仍可继续使用。') : nativeUninstall ? tr('这会从当前 Profile 卸载工作台插件，并移除左侧固定入口。若插件无法立即卸载，重启 Harness 后生效。已有会话、项目文件和工作台笔记都会保留。') : recordOnly ? tr('这会移除工作台安装记录和左侧固定入口。已有会话、项目文件和工作台笔记都会保留，之后重新安装仍可继续使用。') : tr('这会移除本地工作台和左侧固定入口。已有会话、项目文件和工作台笔记都会保留，之后重新安装仍可继续使用。')),
+            h('p', { id: 'dsh-workbench-remove-description', className: 'dshWbMuted' }, declarative ? tr('这会移除该应用和左侧固定入口，已有会话、项目文件和工作台笔记都会保留。') : uninstall ? tr('这会卸载从市场安装的工作台，并移除左侧固定入口，重启 Harness 后生效。已有会话、项目文件和工作台笔记都会保留，之后重新安装仍可继续使用。') : nativeUninstall ? tr('这会从当前 Profile 卸载工作台插件，并移除左侧固定入口。若插件无法立即卸载，重启 Harness 后生效。已有会话、项目文件和工作台笔记都会保留。') : recordOnly ? tr('这会移除工作台安装记录和左侧固定入口。已有会话、项目文件和工作台笔记都会保留，之后重新安装仍可继续使用。') : tr('这会移除本地工作台和左侧固定入口。已有会话、项目文件和工作台笔记都会保留，之后重新安装仍可继续使用。')),
             h('div', { className: 'dshWbActions' },
               h(Button, { autoFocus: true, disabled, onClick: dismiss }, tr('取消')),
               h(Button, { className: 'dshWbBtn dshWbDanger', disabled, onClick: onConfirm }, uninstall || nativeUninstall ? tr('确认卸载') : tr('确认移除'))))),
@@ -2807,9 +2990,155 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
           install.error && h('details', null, h('summary', null, t('details')), h('pre', { className: 'dshWbInstallDiagnostic' }, install.error))),
         install.pendingBuilds.length > 0 && h('div', null, h('p', null, t('builds')), h('ul', null, ...install.pendingBuilds.map(name => h('li', { key: name }, name))))))
     }
+    function readDeclarativeValue(key, fallback) {
+      try {
+        const raw = window.localStorage?.getItem(key)
+        return raw == null ? fallback : JSON.parse(raw)
+      } catch { return fallback }
+    }
+    function writeDeclarativeValue(key, value) {
+      try {
+        if (value === undefined) window.localStorage?.removeItem(key)
+        else window.localStorage?.setItem(key, JSON.stringify(value))
+      } catch {}
+      try { window.dispatchEvent(new Event('dsh-declarative-storage')) } catch {}
+    }
+    function useDeclarativeStorage(key, fallback) {
+      const [value, setValue] = React.useState(() => readDeclarativeValue(key, fallback))
+      React.useEffect(() => {
+        const sync = () => setValue(readDeclarativeValue(key, fallback))
+        sync()
+        window.addEventListener('dsh-declarative-storage', sync)
+        window.addEventListener('storage', sync)
+        return () => {
+          window.removeEventListener('dsh-declarative-storage', sync)
+          window.removeEventListener('storage', sync)
+        }
+      }, [key])
+      const update = React.useCallback(next => {
+        const value = typeof next === 'function' ? next(readDeclarativeValue(key, fallback)) : next
+        writeDeclarativeValue(key, value)
+        setValue(value)
+      }, [key])
+      return [value, update]
+    }
+    function DeclarativeList({ columns, items, emptyText }) {
+      if (!Array.isArray(items) || items.length === 0) return h('p', { className: 'dshWbMuted' }, emptyText || both('暂无数据', 'No data'))
+      return h('div', { className: 'dshWbDeclTable', role: 'table' },
+        h('div', { className: 'dshWbDeclRow dshWbDeclHead', role: 'row' }, columns.map(column => h('span', { key: column.key, role: 'columnheader' }, column.label))),
+        items.map((item, index) => h('div', { key: index, className: 'dshWbDeclRow', role: 'row' },
+          columns.map(column => h('span', { key: column.key, role: 'cell' }, item?.[column.key] == null ? '' : String(item[column.key]))))))
+    }
+    function DeclarativeForm({ storageKey, fields, submitLabel, submittedText }) {
+      const initial = () => Object.fromEntries(fields.map(field => [field.name, field.type === 'checkbox' ? false : '']))
+      const [values, setValues] = React.useState(() => {
+        const stored = readDeclarativeValue(storageKey, initial())
+        return stored && typeof stored === 'object' && !Array.isArray(stored) ? { ...initial(), ...stored } : initial()
+      })
+      const [saved, setSaved] = React.useState(false)
+      const setField = (name, value) => { setSaved(false); setValues(current => ({ ...current, [name]: value })) }
+      const submit = event => {
+        event?.preventDefault?.()
+        writeDeclarativeValue(storageKey, values)
+        setSaved(true)
+      }
+      return h('form', { className: 'dshWbDeclCard dshWbDeclForm', onSubmit: submit },
+        fields.map(field => h('label', { key: field.name, className: 'dshWbDeclField' },
+          h('span', null, field.label, field.required ? ' *' : ''),
+          field.type === 'textarea'
+            ? h('textarea', { value: values[field.name] ?? '', placeholder: field.placeholder || '', onChange: event => setField(field.name, event.target.value) })
+            : field.type === 'select'
+              ? h('select', { value: values[field.name] ?? '', onChange: event => setField(field.name, event.target.value) },
+                h('option', { value: '' }, field.placeholder || tr('请选择')),
+                (field.options || []).map(option => h('option', { key: option.value, value: option.value }, option.label)))
+              : field.type === 'checkbox'
+                ? h('input', { type: 'checkbox', checked: !!values[field.name], onChange: event => setField(field.name, event.target.checked) })
+                : h('input', { type: field.type === 'number' ? 'number' : 'text', value: values[field.name] ?? '', placeholder: field.placeholder || '', onChange: event => setField(field.name, event.target.value) }))),
+        h('div', { className: 'dshWbDeclActions' }, h('button', { type: 'submit', className: 'dshWbBtn dshWbPrimary' }, submitLabel || both('保存', 'Save'))),
+        saved && h('p', { className: 'dshWbDeclSuccess', role: 'status' }, submittedText || both('已保存', 'Saved')))
+    }
+    function DeclarativeChecklist({ section }) {
+      const [checked, setChecked] = useDeclarativeStorage(section.storageKey, [])
+      const list = Array.isArray(checked) ? checked.filter(id => typeof id === 'string') : []
+      const done = section.items.filter(item => list.includes(item.id)).length
+      const toggle = id => setChecked(current => {
+        const source = Array.isArray(current) ? current : []
+        return source.includes(id) ? source.filter(value => value !== id) : [...source, id]
+      })
+      const reset = () => setChecked([])
+      const progress = section.progressLabel || both('已完成 {done} / {total}', 'Completed {done} / {total}')
+      return h('div', { className: 'dshWbDeclCard' },
+        h('div', { className: 'dshWbDeclCardHead' },
+          h('strong', null, section.title || ''),
+          h('span', { className: 'dshWbMuted' }, progress.replace('{done}', String(done)).replace('{total}', String(section.items.length)))),
+        section.items.map(item => h('label', { key: item.id, className: 'dshWbDeclCheck' },
+          h('input', { type: 'checkbox', checked: list.includes(item.id), onChange: () => toggle(item.id) }),
+          h('span', null, h('strong', null, item.title), item.detail && h('span', { className: 'dshWbMuted' }, item.detail)))),
+        done === section.items.length && section.completedText && h('p', { className: 'dshWbDeclSuccess', role: 'status' }, section.completedText),
+        h('div', { className: 'dshWbDeclActions' },
+          h('button', { type: 'button', className: 'dshWbBtn', disabled: done === 0, onClick: reset }, section.resetLabel || tr('重置进度'))))
+    }
+    function DeclarativeSection({ section }) {
+      if (section.type === 'text') return h('p', { className: 'dshWbDeclText' + (section.tone && section.tone !== 'default' ? ' dshWbDeclText-' + section.tone : '') }, section.text)
+      if (section.type === 'checklist') return h(DeclarativeChecklist, { section })
+      if (section.type === 'link') return h('p', { className: 'dshWbDeclLink' }, section.text && h('span', { className: 'dshWbMuted' }, section.text + ' '), h('a', { href: section.url, target: '_blank', rel: 'noopener noreferrer' }, section.label))
+      if (section.type === 'metrics') return h('div', { className: 'dshWbDeclMetrics' }, section.items.map((item, index) => h('div', { key: index, className: 'dshWbDeclMetric' }, h('strong', null, String(item.value)), h('span', { className: 'dshWbMuted' }, item.label))))
+      if (section.type === 'list') return h('div', { className: 'dshWbDeclCard' }, section.title && h('strong', null, section.title), h(DeclarativeList, { columns: section.columns, items: section.items, emptyText: section.emptyText }))
+      if (section.type === 'form') return h('div', { className: 'dshWbDeclCard' }, section.title && h('strong', null, section.title), h(DeclarativeForm, { storageKey: section.storageKey, fields: section.fields, submitLabel: section.submitLabel, submittedText: section.submittedText }))
+      if (section.type === 'actions') return h('div', { className: 'dshWbDeclActions' }, section.items.map((action, index) => h('button', { key: index, type: 'button', className: 'dshWbBtn', onClick: () => writeDeclarativeValue(action.key, undefined) }, action.label)))
+      return h('p', { className: 'dshWbDeclText dshWbDeclText-warning', role: 'alert' }, both('当前壳暂不支持此组件，请升级后使用。', 'This component is not supported by this shell. Update required.'))
+    }
+    function DeclarativePage({ entry, spec, session }) {
+      const page = spec.page
+      const title = page.title || entry?.title || ''
+      const sessionName = session?.authenticated ? (session.user?.displayName || session.user?.username || '') : ''
+      const header = h('header', { className: 'dshWbDeclHeader' },
+        h('p', { className: 'dshWbDeclEyebrow' }, both('声明式应用', 'DECLARATIVE APP')),
+        h('h2', null, title),
+        page.subtitle && h('p', { className: 'dshWbMuted' }, page.subtitle),
+        sessionName && h('p', { className: 'dshWbDeclSession', role: 'status' }, both(`已连接：${sessionName}`, `Signed in as ${sessionName}`)))
+      if (page.type === 'list') return h('div', { className: 'dshWbDeclarative' }, header, h(DeclarativeList, { columns: page.columns, items: page.items, emptyText: page.emptyText }))
+      if (page.type === 'form') return h('div', { className: 'dshWbDeclarative' }, header, h(DeclarativeForm, { storageKey: page.storageKey, fields: page.fields, submitLabel: page.submitLabel, submittedText: page.submittedText }))
+      return h('div', { className: 'dshWbDeclarative' }, header, page.sections.map((section, index) => h(DeclarativeSection, { key: index, section })))
+    }
+    function DeclarativePanel({ service, entry }) {
+      useHostLocale(service)
+      const [state, setState] = React.useState({ status: 'loading', bundle: null, error: '' })
+      const [session, setSession] = React.useState(null)
+      const load = React.useCallback((force = false) => {
+        let cancelled = false
+        setState(current => ({ ...current, status: 'loading', error: '' }))
+        service.loadDeclarative(entry.id, force).then(bundle => {
+          if (!cancelled) setState({ status: 'ready', bundle, error: '' })
+        }).catch(error => {
+          if (!cancelled) setState({ status: 'error', bundle: null, error: error instanceof Error ? error.message : String(error) })
+        })
+        return () => { cancelled = true }
+      }, [service, entry.id, entry.version])
+      React.useEffect(() => load(false), [load])
+      React.useEffect(() => {
+        if (entry?.compatible === false || typeof service.resolveAppSession !== 'function') return undefined
+        let cancelled = false
+        service.resolveAppSession(entry.id).then(result => { if (!cancelled) setSession(result) }).catch(() => {})
+        return () => { cancelled = true }
+      }, [service, entry.id, entry.version])
+      if (entry?.compatible === false) {
+        return h('section', { className: 'dshWbPanelFailure', role: 'alert' },
+          h('h2', null, tr('应用加载失败')),
+          h('p', null, tr('当前 GAIA 版本过低，需升级后使用。')))
+      }
+      if (state.status === 'loading') return h('div', { className: 'dshWbDeclarative dshWbDeclState', role: 'status' }, tr('正在加载应用…'))
+      if (state.status === 'error') {
+        return h('section', { className: 'dshWbDeclarative dshWbPanelFailure', role: 'alert' },
+          h('h2', null, tr('应用加载失败')),
+          h('p', null, state.error || tr('当前壳暂不支持此应用。')),
+          h('div', { className: 'dshWbDeclActions' }, h('button', { type: 'button', className: 'dshWbBtn', onClick: () => load(true) }, tr('重试'))))
+      }
+      return h(DeclarativePage, { entry, spec: state.bundle.ui, session })
+    }
     function Market({ service }) {
       useHostLocale(service)
-      const { state, catalog, categories: marketCategories = [], clientConfig = {}, ready, pending, installing, catalogLoaded, catalogError, catalogRefreshing, checkingUpdates, native, togglingPlugin, removingPlugin, removedWorkbenchIds = [] } = useWorkbench(service)
+      const { state, catalog, catalogMode = 'v2', categories: marketCategories = [], clientConfig = {}, ready, pending, installing, catalogLoaded, catalogError, catalogRefreshing, checkingUpdates, native, togglingPlugin, removingPlugin, removedWorkbenchIds = [] } = useWorkbench(service)
       const enableSubmission = clientConfig.enableSubmission === true
       const workbenchUrl = typeof clientConfig.workbenchUrl === 'string' ? clientConfig.workbenchUrl : DEFAULT_WORKBENCH_URL
       const workbenchEnabled = React.useSyncExternalStore(workbenchPreference.subscribe.bind(workbenchPreference), workbenchPreference.getSnapshot.bind(workbenchPreference))
@@ -2901,17 +3230,18 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
       const renderDefault = () => h(React.Fragment, null,
           h('div', { className: 'dshWbGrid', 'data-tab': tab }, displayedEntries.map((entry) => {
             const catalogId = entry.catalogId || entry.id
+            const declarative = entry.kind === 'declarative'
             const isFavorite = favorites.includes(catalogId)
             const pluginName = service.pluginFor(entry)
             const activation = service.activationFor(entry)
             const bundle = pluginName && native?.bundles?.[pluginName]
-            const hasNativeControl = !!bundle && !bundle.readOnlyReason && !bundle.error
-            const localRemoval = !entry.listed ? service.localRemovalStatus(entry) : null
+            const hasNativeControl = declarative || (!!bundle && !bundle.readOnlyReason && !bundle.error)
+            const localRemoval = !declarative && !entry.listed ? service.localRemovalStatus(entry) : null
             const staleRecord = service.staleRecordFor(entry)
             const orphanRecord = entry.unavailable && !pluginName && !service.marketInstallFor(entry.id)
-            const canUninstall = orphanRecord || staleRecord || (localRemoval ? localRemoval.removable : !!service.marketInstallFor(entry.id) || (native?.status === NATIVE_STATUS.ready && !!bundle && bundle.installed !== false && bundle.removable === true))
-            const removalLabel = orphanRecord ? tr('移除失联记录') : staleRecord ? tr('移除残留记录') : tr('卸载')
-            const installed = !removedWorkbenchIds.includes(catalogId) && !service.marketInstallUnconfirmed(entry) && (entry.pendingRestart || entry.pendingReload || (native?.status === NATIVE_STATUS.ready && pluginName
+            const canUninstall = declarative ? added.includes(entry.id) : orphanRecord || staleRecord || (localRemoval ? localRemoval.removable : !!service.marketInstallFor(entry.id) || (native?.status === NATIVE_STATUS.ready && !!bundle && bundle.installed !== false && bundle.removable === true))
+            const removalLabel = declarative ? tr('移除') : orphanRecord ? tr('移除失联记录') : staleRecord ? tr('移除残留记录') : tr('卸载')
+            const installed = declarative ? added.includes(entry.id) : !removedWorkbenchIds.includes(catalogId) && !service.marketInstallUnconfirmed(entry) && (entry.pendingRestart || entry.pendingReload || (native?.status === NATIVE_STATUS.ready && pluginName
               ? !!bundle && bundle.installed !== false
               : entry.installed || !!service.installRecordFor(catalogId)))
             // Native inventory describes the package actually on disk. The market
@@ -2937,7 +3267,7 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
             return h('article', { key: catalogId, className: 'dshWbCard' },
               h('div', { className: 'dshWbMedia' }, h('button', { type: 'button', className: 'dshWbMediaOpen', 'aria-describedby': `dsh-wb-preview-tooltip-${catalogId}`, 'aria-label': both(`查看${entry.title}详情`, `View ${entry.title} details`), onClick: () => setDetail(catalogId) }, h(Preview, { entry }), h('span', { className: 'dshWbMediaZoom', 'aria-hidden': true }, h(MarketIcon, { name: 'zoom', size: 18 }))), h('span', { id: `dsh-wb-preview-tooltip-${catalogId}`, className: 'dshWbControlTooltip', role: 'tooltip' }, tr('查看详情'))),
               h('div', { className: 'dshWbCardBody' },
-                h('div', { className: 'dshWbCardTitle' }, h('h2', null, h(EntryTitle, { entry })), tab === 'mine' && service.isLocalEntry(entry) && h('span', { className: 'dshWbCategory' }, tr('本地')), tab === 'mine' && h('span', { className: 'dshWbControlHint dshWbSwitchHint' }, h('button', { type: 'button', className: 'dshWbRunSwitch', role: 'switch', 'aria-checked': activation === 'on', 'aria-label': both(`${entry.title}运行状态`, `${entry.title} running state`), 'aria-describedby': `dsh-wb-switch-tooltip-${catalogId}`, disabled: disabled || !!togglingPlugin || !hasNativeControl || activation === 'unknown', onClick: () => service.run(service.setPluginEnabled(pluginName, activation !== 'on')) }), h('span', { id: `dsh-wb-switch-tooltip-${catalogId}`, className: 'dshWbControlTooltip', role: 'tooltip' }, activation === 'unknown' ? tr('原生插件状态暂不可用') : activation === 'on' ? tr('停用') : tr('启用')))),
+                h('div', { className: 'dshWbCardTitle' }, h('h2', null, h(EntryTitle, { entry })), tab === 'mine' && service.isLocalEntry(entry) && h('span', { className: 'dshWbCategory' }, tr('本地')), tab === 'mine' && h('span', { className: 'dshWbControlHint dshWbSwitchHint' }, h('button', { type: 'button', className: 'dshWbRunSwitch', role: 'switch', 'aria-checked': activation === 'on', 'aria-label': both(`${entry.title}运行状态`, `${entry.title} running state`), 'aria-describedby': `dsh-wb-switch-tooltip-${catalogId}`, disabled: disabled || !!togglingPlugin || !hasNativeControl || activation === 'unknown', onClick: () => service.run(declarative ? service.setDeclarativeEnabled(entry.id, activation !== 'on') : service.setPluginEnabled(pluginName, activation !== 'on')) }), h('span', { id: `dsh-wb-switch-tooltip-${catalogId}`, className: 'dshWbControlTooltip', role: 'tooltip' }, activation === 'unknown' ? tr('原生插件状态暂不可用') : activation === 'on' ? tr('停用') : tr('启用')))),
                 h('div', { className: 'dshWbAuthorRow' }, h(AuthorItem, { entry, showVersion: false }), versionText && h('span', { className: 'dshWbCardVersion' }, versionText)),
                 h('div', { className: 'dshWbDescriptionHint' }, h('p', { className: 'dshWbMuted dshWbCardDescription' }, entry.description || tr('这个工作台暂时还没有填写介绍。'))),
                 h('div', { className: 'dshWbActions' },
@@ -2959,11 +3289,15 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
                       entry.failureKind === 'install' && !added.includes(entry.id) && !service.installs[catalogId] && (!bundle || bundle.installed === false) && h('button', { type: 'button', className: 'dshWbRetry', title: tr('清除失败提示'), 'aria-label': tr('清除失败提示'), onClick: () => service.clearInstallFailure(catalogId) }, h('span', { 'aria-hidden': true }, '×')))
                     : tab === 'mine'
                     ? h('button', { type: 'button', className: !entry.listed ? 'dshWbUninstall dshWbLocalUninstall' : 'dshWbUninstall', title: canUninstall ? both(`${removalLabel}${entry.title}`, `${removalLabel} ${entry.title}`) : tr(localRemoval?.reason) || tr('原生插件状态未知或不可卸载'), 'aria-label': both(`${removalLabel}${entry.title}`, `${removalLabel} ${entry.title}`), 'aria-describedby': !canUninstall ? `dsh-wb-uninstall-reason-${catalogId}` : undefined, disabled: disabled || !!removingPlugin || !canUninstall, onClick: () => setRemoving(entry.id) }, removalLabel)
-                    : installed
-                      ? h('span', { className: 'dshWbInstalled', role: 'status' }, tr('已安装'))
-                      : entry.distribution
-                        ? h(Button, { primary: true, disabled: disabled || !!installing, onClick: () => installMarket(entry) }, installing === catalogId ? tr('正在安装…') : tr('安装'))
-                        : entry.listed === true && isGitHubUrl(entry.repository) && h('a', { className: 'dshWbBtn dshWbPrimary', href: entry.repository, target: '_blank', rel: 'noopener noreferrer' }, tr('查看安装说明'))))))
+                    : declarative
+                      ? h(Button, { primary: true, disabled: disabled || entry.compatible === false, onClick: () => service.run(added.includes(entry.id) ? service.open(entry.id) : service.enableApp(entry.id)) }, entry.compatible === false ? tr('需升级 GAIA') : added.includes(entry.id) ? tr('打开') : tr('启用'))
+                      : entry.kind && entry.kind !== 'legacy-plugin'
+                        ? h('span', { className: 'dshWbMuted' }, tr('暂不支持'))
+                        : installed
+                          ? h('span', { className: 'dshWbInstalled', role: 'status' }, tr('已安装'))
+                          : entry.distribution
+                            ? h(Button, { primary: true, disabled: disabled || !!installing, onClick: () => installMarket(entry) }, installing === catalogId ? tr('正在安装…') : tr('安装'))
+                            : entry.listed === true && isGitHubUrl(entry.repository) && h('a', { className: 'dshWbBtn dshWbPrimary', href: entry.repository, target: '_blank', rel: 'noopener noreferrer' }, tr('查看安装说明'))))))
           }), entries.length === 0 && (tab !== 'market' || (ready && !catalogRefreshing) || catalogLoaded) && h('div', { className: 'dshWbEmpty' }, h('div', null,
             h('strong', null, tab === 'market' && !catalogLoaded && catalogError ? tr('市场目录暂不可用') : tab === 'favorites' && !search ? tr('还没有收藏工作台') : tab === 'mine' && !search ? tr('还没有安装工作台') : tr('没有找到匹配的工作台')),
             h('p', { className: 'dshWbMuted' }, tab === 'market' && !catalogLoaded && catalogError ? tr('请重试读取目录，或使用已安装的工作台。') : tab === 'favorites' && !search ? tr('把鼠标移到市场卡片上，点击书签即可收藏。') : tab === 'mine' && !search ? tr('到工作台市场选择一个工作台开始。') : tr('试试其他关键词或分类。'))))),
@@ -2974,7 +3308,7 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
       return h('section', { className: `dshWb dshWbMarket${detail != null || removing != null ? ' dshWbMarketModalOpen' : ''}`, 'aria-label': tr('工作台市场') },
         h('header', { className: 'dshWbMarketHeader', 'data-window-drag': true },
           h('div', { className: 'dshWbMarketHeaderText' },
-            h('h1', null, tab === 'submit' ? tr('制作属于你的工作台') : tr('工作台')),
+            h('h1', null, tab === 'submit' ? tr('制作属于你的工作台') : tr(catalogMode === 'v3' ? '应用中心' : '工作台')),
             h('p', { className: 'dshWbMuted' }, tab === 'submit' ? tr('跟着 AI 助手做出工作台，先在本机试用，满意后还可以上架分享。') : tr('有序组织专属界面、会话与资料')), tab !== 'submit' && (defaultControls || activeCollection?.search === true) && h('label', { className: 'dshWbSearch' }, h(MarketIcon, { name: 'search' }), h('input', { type: 'search', placeholder: tr('搜索名称、作者或分类'), 'aria-label': tr('搜索工作台'), value: search, onChange: (event) => { setSearch(event.target.value); setVisibleCount(PAGE_SIZE) } }))),
           h('div', { className: 'dshWbMarketHeaderActions' },
             h(WorkbenchInstallMenu, { service, onInstalled: () => { selectCollection('mine'); setSearch(''); setCategory('all') } }),
@@ -3030,7 +3364,7 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
           collectionRenderer ? collectionRenderer({ service, renderDefault, search }) : renderDefault()),
         replacing && h(ConfirmMarketUpdate, { entry: replacing.entry, risk: replacing.risk, disabled: !!installing, onCancel: () => setReplacing(null), onConfirm: () => { service.run(service.installFromMarket(replacing.entry.catalogId || replacing.entry.id, { confirmedReplacement: true })); setReplacing(null) } }),
         detail != null && h(DetailModal, { entry: selected, onClose: () => setDetail(null) }),
-        removing != null && h(ConfirmRemoveModal, { entry: removingEntry, disabled: disabled || !!installing || !!removingPlugin, onCancel: () => setRemoving(null), uninstall: !removingStale && !removingEntry?.unavailable && !!service.marketInstallFor(removing), nativeUninstall: !removingStale && !removingEntry?.unavailable && !service.marketInstallFor(removing), recordOnly: !!removingStale || !!removingEntry?.unavailable, onConfirm: () => service.run((removingEntry?.unavailable ? service.clearUnavailableRecord(removing) : removingStale ? service.removeStaleWorkbenchRecord(removing) : service.removeWorkbench(removing)).then(() => setRemoving(null))) }))
+        removing != null && h(ConfirmRemoveModal, { entry: removingEntry, disabled: disabled || !!installing || !!removingPlugin, onCancel: () => setRemoving(null), declarative: removingEntry?.kind === 'declarative', uninstall: !removingStale && !removingEntry?.unavailable && !!service.marketInstallFor(removing), nativeUninstall: !removingStale && !removingEntry?.unavailable && !service.marketInstallFor(removing), recordOnly: !!removingStale || !!removingEntry?.unavailable || removingEntry?.kind === 'declarative', onConfirm: () => service.run((removingEntry?.unavailable ? service.clearUnavailableRecord(removing) : removingStale ? service.removeStaleWorkbenchRecord(removing) : service.removeWorkbench(removing)).then(() => setRemoving(null))) }))
     }
     function Notebook({ service, entry }) {
       const { state, drafts, pending, error } = useWorkbench(service)

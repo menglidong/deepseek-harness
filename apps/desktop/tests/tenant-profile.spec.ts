@@ -10,6 +10,7 @@ import {
   parseTenantPublicKeys,
   resolveTenantUpdateTarget,
   tenantFeedbackEnvironment,
+  tenantIdentityEnvironment,
   tenantProductNameEnvironment,
   tenantWorkbenchEnvironment,
   verifyTenantProfileBundle,
@@ -127,6 +128,7 @@ describe('desktop tenant profile', () => {
     expect(tenantFeedbackEnvironment(loaded)).toEqual({ DSH_TENANT_FEEDBACK_ENABLED: 'true' })
     expect(tenantWorkbenchEnvironment(loaded)).toEqual({})
     expect(tenantProductNameEnvironment(loaded)).toEqual({ DSH_TENANT_PRODUCT_NAME: 'Acme 助手' })
+    expect(tenantIdentityEnvironment(loaded)).toEqual({ DSH_TENANT_ID: '1001', DSH_TENANT_PROJECT_KEY: 'acme' })
   })
 
   it('exposes tenant feedback settings as host environment overrides', () => {
@@ -166,6 +168,8 @@ describe('desktop tenant profile', () => {
     expect(tenantWorkbenchEnvironment(undefined)).toEqual({})
     expect(tenantProductNameEnvironment(loaded)).toEqual({ DSH_TENANT_PRODUCT_NAME: 'Acme 助手' })
     expect(tenantProductNameEnvironment(undefined)).toEqual({})
+    expect(tenantIdentityEnvironment(loaded)).toEqual({ DSH_TENANT_ID: '1001', DSH_TENANT_PROJECT_KEY: 'acme' })
+    expect(tenantIdentityEnvironment(undefined)).toEqual({})
   })
 
   it('applies tenant data directory names only when DSH paths are unset', () => {

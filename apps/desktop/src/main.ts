@@ -68,7 +68,7 @@ import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
-import { applyTenantDataDirEnvironment, loadDesktopTenantProfile, tenantFeedbackEnvironment, tenantProductNameEnvironment, tenantWorkbenchEnvironment } from './tenant-profile.ts'
+import { applyTenantDataDirEnvironment, loadDesktopTenantProfile, tenantFeedbackEnvironment, tenantIdentityEnvironment, tenantProductNameEnvironment, tenantWorkbenchEnvironment } from './tenant-profile.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
@@ -594,6 +594,7 @@ async function main(): Promise<void> {
         ...tenantFeedbackEnvironment(tenantProfile),
         ...tenantWorkbenchEnvironment(tenantProfile),
         ...tenantProductNameEnvironment(tenantProfile),
+        ...tenantIdentityEnvironment(tenantProfile),
       },
       primaryRuntime,
       packageManager: resources,
@@ -884,7 +885,6 @@ async function main(): Promise<void> {
     // A confirmation on a hidden window would go unseen, so it waits for the next show; the mandatory
     // flow keeps its own taskbar and Dock attention instead.
     if (!isMandatory()) await windowShown()
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A quit can begin while the show is awaited.
     if (quitting) return state
     return updates.install(version, revision)
   }

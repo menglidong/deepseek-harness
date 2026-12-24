@@ -1,6 +1,7 @@
 import { mkdir, open, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { APP_KINDS, compareVersions, isValidVersion } from './declarative.mjs'
 
 const DEFAULT_CATALOG_URL = 'https://dsh.mldong.com/dsh-workbench-catalog/index.json'
 const MAX_CATALOG_BYTES = 2 * 1024 * 1024
@@ -22,8 +23,8 @@ const httpsUrl = value => {
 function fail(message) { throw new CatalogError(message) }
 
 export function validatePublishedCatalog(value) {
-  if (!object(value) || value.schemaVersion !== 2 || value.kind !== 'catalog') fail('Unsupported workbench catalog.')
-  if (!Array.isArray(value.categories) || !Array.isArray(value.workbenches)) fail('Invalid workbench catalog.')
+  if (!object(value) || (value.schemaVersion !== 2 && value.schemaVersion !== 3) || value.kind !== 'catalog') fail('Unsupported workbench catalog.')
+  if (!Array.isArray(value.categories)) fail('Invalid workbench catalog.')
 
   const categories = new Map()
   for (const category of value.categories) {
@@ -33,12 +34,22 @@ export function validatePublishedCatalog(value) {
     categories.set(category.id, category.name.zh)
   }
 
+  if (value.schemaVersion === 2) {
+    if (!Array.isArray(value.workbenches)) fail('Invalid workbench catalog.')
+    validateV2Workbenches(value.workbenches, categories)
+  } else {
+    if (!Array.isArray(value.apps)) fail('Invalid workbench catalog.')
+    validateV3Apps(value.apps, categories)
+  }
+  return structuredClone(value)
+}
+
+function validateV2Workbenches(workbenches, categories) {
   const ids = new Set()
   const legacyIds = new Map()
-  for (const entry of value.workbenches) {
+  for (const entry of workbenches) {
     if (!object(entry) || !text(entry.id) || ids.has(entry.id) || !text(entry.owner) || !text(entry.repository)
-      || !httpsUrl(entry.url) || !text(entry.name) || !categories.has(entry.category)
-      || !object(entry.description) || !text(entry.description.zh) || !text(entry.description.en)
+      || !httpsUrl(entry.url) || !text(entry.name) || !text(entry.category) || !object(entry.description) || !text(entry.description.zh) || !text(entry.description.en)
       || !text(entry.version) || !text(entry.license) || !object(entry.distribution)
       || !['npm', 'github-release', 'github-source', 'https-release'].includes(entry.distribution.type)
       || !text(entry.distribution.version) || entry.distribution.version !== entry.version
@@ -53,6 +64,7 @@ export function validatePublishedCatalog(value) {
       || !Array.isArray(entry.screenshots) || entry.screenshots.length < 1) {
       fail('Invalid workbench catalog entry.')
     }
+    if (!categories.has(entry.category)) fail('Invalid workbench catalog entry.')
     const repositoryId = `${entry.owner}/${entry.repository}`.toLowerCase()
     const internal = entry.source === 'internal'
     if (entry.id !== repositoryId || (!internal && entry.url.toLowerCase() !== `https://github.com/${repositoryId}`)) {
@@ -70,7 +82,59 @@ export function validatePublishedCatalog(value) {
     }
     ids.add(entry.id)
   }
-  return structuredClone(value)
+}
+
+const APP_ID = /^[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_.-]*$/
+const CHANNEL = /^[a-z][a-z0-9-]{0,31}$/
+
+function validateShellRange(shell) {
+  if (shell === undefined || shell === null) return
+  if (!object(shell) || Object.keys(shell).some(key => key !== 'minVersion' && key !== 'maxVersion')) fail('Invalid workbench catalog app shell range.')
+  for (const key of ['minVersion', 'maxVersion']) {
+    const version = shell[key]
+    if (version !== undefined && version !== null && !isValidVersion(version)) fail('Invalid workbench catalog app shell range.')
+  }
+  if (shell.minVersion && shell.maxVersion && compareVersions(shell.minVersion, shell.maxVersion) > 0) fail('Invalid workbench catalog app shell range.')
+}
+
+function validateV3AppAssets(assets) {
+  if (assets === undefined) return
+  if (!object(assets)) fail('Invalid workbench catalog app assets.')
+  for (const key of ['icon', 'cover']) {
+    if (assets[key] !== undefined && !httpsUrl(assets[key])) fail('Invalid workbench catalog app asset.')
+  }
+  if (assets.screenshots !== undefined) {
+    if (!Array.isArray(assets.screenshots) || assets.screenshots.length > 5) fail('Invalid workbench catalog app screenshot.')
+    for (const image of assets.screenshots) {
+      if (!object(image) || !httpsUrl(image.url) || (image.alt !== undefined && !text(image.alt))
+        || (image.sha256 !== undefined && !/^[a-f0-9]{64}$/.test(image.sha256))
+        || (image.width !== undefined && (!Number.isSafeInteger(image.width) || image.width <= 0))
+        || (image.height !== undefined && (!Number.isSafeInteger(image.height) || image.height <= 0))
+        || (image.bytes !== undefined && (!Number.isSafeInteger(image.bytes) || image.bytes <= 0))) {
+        fail('Invalid workbench catalog app screenshot.')
+      }
+    }
+  }
+}
+
+function validateV3Apps(apps, categories) {
+  const ids = new Set()
+  for (const entry of apps) {
+    if (!object(entry) || !text(entry.id) || !APP_ID.test(entry.id) || entry.id.length > 255 || ids.has(entry.id)
+      || !object(entry.name) || !text(entry.name.zh) || !text(entry.name.en)
+      || !object(entry.description) || !text(entry.description.zh) || !text(entry.description.en)
+      || !APP_KINDS.includes(entry.kind) || !text(entry.version) || !isValidVersion(entry.version)
+      || !object(entry.entry) || !httpsUrl(entry.entry.manifestUrl)
+      || (entry.category !== undefined && (!text(entry.category) || !categories.has(entry.category)))
+      || (entry.license !== undefined && !text(entry.license))
+      || (entry.channels !== undefined && (!Array.isArray(entry.channels) || !entry.channels.every(channel => text(channel) && CHANNEL.test(channel))))
+      || (entry.publisher !== undefined && (!object(entry.publisher) || !text(entry.publisher.name) || (entry.publisher.url !== undefined && !httpsUrl(entry.publisher.url))))) {
+      fail('Invalid workbench catalog app entry.')
+    }
+    validateShellRange(entry.shell)
+    validateV3AppAssets(entry.assets)
+    ids.add(entry.id)
+  }
 }
 
 /** cachePath is optional; cachedOnly reads snapshots without starting or awaiting network work. */

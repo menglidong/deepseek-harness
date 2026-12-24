@@ -28,6 +28,9 @@ const CLIENT_COMMIT_HASH_VARIABLE = 'DSH_CLIENT_COMMIT_HASH'
 /** Public variable carrying the repository package version embedded in client artifacts. */
 const CLIENT_VERSION_VARIABLE = 'DSH_CLIENT_VERSION'
 
+/** Packaging build version (for example a white-label base release) that supersedes the repository version at build time. */
+const DESKTOP_BUILD_VERSION_VARIABLE = 'DSH_DESKTOP_BUILD_VERSION'
+
 /** Repository-relative path of the complete client build record. */
 export const CLIENT_BUILD_RECORD_PATH = '.dsh-build/client-build-environment.json'
 
@@ -125,11 +128,12 @@ export function repositoryClientBuildEnvironment(
   delete inherited.DSH_CLIENT_GIT_DIRTY
   delete inherited.DSH_CLIENT_VERSION
   const dirty = repositoryGitDirty(root)
+  const buildVersion = environment[DESKTOP_BUILD_VERSION_VARIABLE]?.trim()
   return {
     ...inherited,
     DSH_CLIENT_COMMIT_HASH: repositoryCommitHash(root, environment),
     ...(dirty === true ? { DSH_CLIENT_GIT_DIRTY: 'true' } : {}),
-    DSH_CLIENT_VERSION: repositoryVersion(root),
+    DSH_CLIENT_VERSION: buildVersion ? buildVersion : repositoryVersion(root),
   }
 }
 

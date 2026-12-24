@@ -724,6 +724,19 @@ export function tenantProductNameEnvironment(
   return productName === undefined || productName === '' ? {} : { DSH_TENANT_PRODUCT_NAME: productName }
 }
 
+/** Host environment override for tenant identity used by app center authorization and SSO. */
+export function tenantIdentityEnvironment(
+  profile: LoadedDesktopTenantProfile | undefined,
+): Record<string, string> {
+  if (profile === undefined) return {}
+  const tenantId = profile.manifest.tenantId.trim()
+  const projectKey = profile.manifest.projectKey.trim()
+  return {
+    ...(tenantId === '' ? {} : { DSH_TENANT_ID: tenantId }),
+    ...(projectKey === '' ? {} : { DSH_TENANT_PROJECT_KEY: projectKey }),
+  }
+}
+
 export function applyTenantDataDirEnvironment(
   profile: LoadedDesktopTenantProfile | undefined,
   env: NodeJS.ProcessEnv = process.env,
