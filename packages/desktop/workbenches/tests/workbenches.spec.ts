@@ -246,6 +246,8 @@ describe('published catalog validation', () => {
     const value = validatePublishedCatalog(input)
     expect(value).toEqual(input)
     expect(value).not.toBe(input)
+    expect('workbenches' in value).toBe(true)
+    if (!('workbenches' in value)) throw new Error('expected a v2 catalog')
     expect(value.workbenches[0]).not.toBe(input.workbenches[0])
   })
 
@@ -281,7 +283,9 @@ describe('published catalog validation', () => {
     expect(() => validatePublishedCatalog(catalog([catalogEntry({ source: undefined })])))
       .toThrow('Invalid workbench catalog identity.')
     const entry = catalogEntry({ source: undefined, url: 'https://github.com/gaia/starter' })
-    expect(validatePublishedCatalog(catalog([entry])).workbenches[0]?.id).toBe('gaia/starter')
+    const validated = validatePublishedCatalog(catalog([entry]))
+    if (!('workbenches' in validated)) throw new Error('expected a v2 catalog')
+    expect(validated.workbenches[0]?.id).toBe('gaia/starter')
   })
 })
 
