@@ -38,13 +38,45 @@ export interface StartSessionOptions extends DraftInitializationOptions {
   readonly agentPreset?: string
 }
 
+/** Context passed to a registered session opener during explicit navigation. */
+export interface SessionOpenContext {
+  readonly workspaceId?: WorkspaceId
+  readonly created?: boolean
+}
+
+/** Handler that may intercept explicit session navigation before the default selection runs. */
+export type SessionOpener = (sessionId: SessionId, source?: string, context?: SessionOpenContext) => boolean | void
+
 /** Workspace archive and directory operations consumed by Client UI domains. */
 export interface UiWorkspace {
   /**
    * Select a Session and show its Conversation as one UI navigation action.
    * @param target - known Session identity or durable direct-parent subagent address to display.
+   * @param source - navigation source label exposed to a registered session opener.
    */
-  openSession(target: SessionTarget): void
+  openSession(target: SessionTarget, source?: string): void
+  /** Register the single session opener that may intercept explicit session navigation. */
+  registerSessionOpener(handler: SessionOpener): () => void
+  /** Register the single predicate that may reject reuse of a blank session. */
+  registerSessionReuseFilter(handler: (sessionId: SessionId) => boolean): () => void
+  /** Register the single sidebar session visibility filter and its invalidation subscription. */
+  registerSessionFilter(filter: (sessionId: SessionId) => boolean, subscribe: (invalidate: () => void) => () => void): () => void
+  /** Register the single sidebar workspace visibility filter and its invalidation subscription. */
+  registerWorkspaceFilter(filter: (workspaceId: WorkspaceId) => boolean, subscribe: (invalidate: () => void) => () => void): () => void
+  /** Register the single handler allowed to intercept workspace deletion. */
+  registerWorkspaceDeleteHandler(handler: (workspaceId: WorkspaceId) => boolean | Promise<boolean>): () => void
+  /** Register the single predicate that may intercept new-session creation. */
+  registerSessionStarter(handler: (workspaceId?: WorkspaceId) => boolean): () => void
+  /** Whether a session passes the registered visibility filter. */
+  isSessionVisible(sessionId: SessionId): boolean
+  /** Whether a workspace passes the registered visibility filter. */
+  isWorkspaceVisible(workspaceId: WorkspaceId): boolean
+  /** Revision store bumped when the registered session filter changes its answer. */
+  readonly sessionVisibility: ObservableSnapshot<number>
+  /** Revision store bumped when the registered workspace filter changes its answer. */
+  readonly workspaceVisibility: ObservableSnapshot<number>
+  /** Delete one Host Workspace registration through any registered delete handler. */
+  deleteWorkspace(workspaceId: WorkspaceId): Promise<void>
   /**
    * Connect a Workspace and open its Session unless a later navigation supersedes it.
    * @param workspaceId - target Workspace.
@@ -183,6 +215,16 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     {}, { persist: { name: 'dsh.sessions.current' } },
   )
   private mainReference: SessionReference | undefined
+  private sessionOpener: SessionOpener | null = null
+  private sessionStarter: ((workspaceId?: WorkspaceId) => boolean) | null = null
+  private sessionReuseFilter: ((sessionId: SessionId) => boolean) | null = null
+  private sessionFilter: ((sessionId: SessionId) => boolean) | null = null
+  private sessionFilterUnsubscribe: (() => void) | null = null
+  readonly sessionVisibility = createSnapshotStore(0)
+  private workspaceFilter: ((workspaceId: WorkspaceId) => boolean) | null = null
+  private workspaceFilterUnsubscribe: (() => void) | null = null
+  readonly workspaceVisibility = createSnapshotStore(0)
+  private workspaceDeleteHandler: ((workspaceId: WorkspaceId) => boolean | Promise<boolean>) | null = null
   private readonly recentViews: RecentSessionViews
   private restorationNavigation: AbortSignal | undefined
 
@@ -225,6 +267,96 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     return this.connectBlank(workspaceId, options)
   }
 
+  registerSessionOpener(handler: SessionOpener): () => void {
+    if (this.sessionOpener !== null) throw new Error('uiWorkspace session opener already registered')
+    this.sessionOpener = handler
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      if (this.sessionOpener === handler) this.sessionOpener = null
+    }
+  }
+
+  registerSessionReuseFilter(handler: (sessionId: SessionId) => boolean): () => void {
+    if (this.sessionReuseFilter !== null) throw new Error('uiWorkspace session reuse filter already registered')
+    this.sessionReuseFilter = handler
+    return () => { if (this.sessionReuseFilter === handler) this.sessionReuseFilter = null }
+  }
+
+  registerSessionFilter(filter: (sessionId: SessionId) => boolean, subscribe: (invalidate: () => void) => () => void): () => void {
+    if (this.sessionFilter !== null) throw new Error('uiWorkspace session filter already registered')
+    this.sessionFilter = filter
+    const invalidate = () => { this.sessionVisibility.set(this.sessionVisibility.getSnapshot() + 1) }
+    this.sessionFilterUnsubscribe = subscribe(invalidate)
+    invalidate()
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      this.sessionFilterUnsubscribe?.()
+      this.sessionFilterUnsubscribe = null
+      if (this.sessionFilter === filter) this.sessionFilter = null
+      invalidate()
+    }
+  }
+
+  isSessionVisible(sessionId: SessionId): boolean {
+    return this.sessionFilter?.(sessionId) ?? true
+  }
+
+  registerWorkspaceFilter(filter: (workspaceId: WorkspaceId) => boolean, subscribe: (invalidate: () => void) => () => void): () => void {
+    if (this.workspaceFilter !== null) throw new Error('uiWorkspace workspace filter already registered')
+    this.workspaceFilter = filter
+    const invalidate = () => { this.workspaceVisibility.set(this.workspaceVisibility.getSnapshot() + 1) }
+    this.workspaceFilterUnsubscribe = subscribe(invalidate)
+    invalidate()
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      this.workspaceFilterUnsubscribe?.()
+      this.workspaceFilterUnsubscribe = null
+      if (this.workspaceFilter === filter) this.workspaceFilter = null
+      invalidate()
+    }
+  }
+
+  isWorkspaceVisible(workspaceId: WorkspaceId): boolean {
+    return this.workspaceFilter?.(workspaceId) ?? true
+  }
+
+  registerWorkspaceDeleteHandler(handler: (workspaceId: WorkspaceId) => boolean | Promise<boolean>): () => void {
+    if (this.workspaceDeleteHandler !== null) throw new Error('uiWorkspace workspace delete handler already registered')
+    this.workspaceDeleteHandler = handler
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      if (this.workspaceDeleteHandler === handler) this.workspaceDeleteHandler = null
+    }
+  }
+
+  async deleteWorkspace(workspaceId: WorkspaceId): Promise<void> {
+    if (this.workspaceDeleteHandler !== null) {
+      const handled = await this.workspaceDeleteHandler(workspaceId)
+      if (handled === true) return
+      if (handled !== false) throw new Error('uiWorkspace workspace delete handler must return a boolean')
+    }
+    await this.workspaces.delete(workspaceId)
+  }
+
+  registerSessionStarter(handler: (workspaceId?: WorkspaceId) => boolean): () => void {
+    if (this.sessionStarter !== null) throw new Error('uiWorkspace session starter already registered')
+    this.sessionStarter = handler
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      if (this.sessionStarter === handler) this.sessionStarter = null
+    }
+  }
+
   /**
    * @param reuse - preset for the reused or created blank.
    */
@@ -254,7 +386,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const blank = sessions.ids.find((id) => {
       const summary = sessions.byId[id]
       const listed = summary?.projectionValues?.agentPreset
-      return summary !== undefined && summary.blank && summary.cwd === workspace.path
+      return summary !== undefined && this.isSessionVisible(id) && this.sessionReuseFilter?.(id) !== false
+        && summary.blank && summary.cwd === workspace.path
         && workspace.sessionIds.includes(id) && !archived.includes(id)
         && (options.agentPreset === undefined || typeof listed !== 'string' || listed === options.agentPreset)
     })
@@ -306,7 +439,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     }
   }
 
-  openSession(target: SessionTarget): void {
+  openSession(target: SessionTarget, source = 'explicit-session'): void {
+    if (typeof target === 'string' && this.sessionOpener?.(target, source) === true) return
     this.replaceMain(target, this.lifetime.signal, 'reveal')
   }
 
@@ -324,6 +458,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     reuse: Pick<StartSessionOptions, 'agentPreset'>,
   ): Promise<void> {
     const navigation = AbortSignal.any([this.ctx.layout.beginNavigation(), this.lifetime.signal])
+    const knownSessions = new Set(this.sessions.list.getSnapshot().ids)
     let sessionId: SessionId
     try {
       sessionId = await this.connectBlank(workspaceId, reuse)
@@ -334,6 +469,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       throw error
     }
     if (navigation.aborted) return
+    if (this.sessionOpener?.(sessionId, 'workspace', { workspaceId, created: !knownSessions.has(sessionId) }) === true) return
     this.replaceMain(sessionId, navigation, 'reveal', beforeOpen)
   }
 
@@ -375,6 +511,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const draftOptions = options === undefined ? undefined : draft
     const initializeDraft = draftOptions !== undefined && (draftOptions.prompt !== undefined
       || (draftOptions.whenDraftExists ?? (draftOptions.clearPreviousDraft === true ? 'replace' : 'keep')) === 'replace')
+    if (this.sessionStarter?.(workspaceId) === true) return
     const workspace = this.workspaces.list.getSnapshot()
     const sessions = this.sessions.list.getSnapshot()
     const current = this.mainReference?.sessionId

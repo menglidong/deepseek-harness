@@ -322,9 +322,17 @@ export type WorkspaceBrowserInjected = {
      * saw. Select the field the surface needs (`info => info.home`).
      */
     hostInfo: HostObservable<RemoteHostFacts>
+    /** Revision bumped when a registered session visibility filter's answer changes. */
+    sessionVisibility: HostObservable<number>
+    /** Revision bumped when a registered workspace visibility filter's answer changes. */
+    workspaceVisibility: HostObservable<number>
     workspaceShortcuts: HostObservable<WorkspaceShortcutState>
     shortcuts: HostObservable<readonly ShortcutCatalogEntry[]>
   }
+  /** Whether a Session passes the registered visibility filter. */
+  isSessionVisible: (sessionId: SessionId) => boolean
+  /** Whether a Workspace passes the registered visibility filter. */
+  isWorkspaceVisible: (workspaceId: WorkspaceId) => boolean
   /** Open the browser search and focus its input. */
   requestSearch: () => void
   /** Request the existing directory picker. */

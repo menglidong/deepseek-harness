@@ -227,6 +227,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     }
     /** Conversation shell beneath its root-scoped main-panel entry. */
     'main.conversation': { kind: 'single'; scope: 'session-maybe'; inject: ConversationShellInjected }
+    /**
+     * Optional frame around the native conversation panel. Occupants receive
+     * the rendered conversation and must render it or fall back to it.
+     */
+    'desktop.workbench.frame': { kind: 'single'; scope: 'root'; owner: { conversation: ReactNode } }
     /** Strict per-Session Conversation body. */
     'conversation.session': {
       kind: 'single'

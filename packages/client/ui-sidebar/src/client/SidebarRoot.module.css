@@ -599,7 +599,7 @@
   min-height: 0;
   display: grid;
   grid-template-columns: 4px minmax(0, 1fr) calc(var(--dsh-sidebar-inline-padding) - 2px);
-  grid-template-rows: 8px max-content 2px max-content;
+  grid-template-rows: 8px max-content max-content 2px max-content;
   align-content: start;
   margin-left: -4px;
   margin-right: calc(2px - var(--dsh-sidebar-inline-padding));
@@ -628,7 +628,17 @@
 }
 
 .scrollArea::before { grid-row: 1; }
-.scrollArea::after { grid-row: 3; }
+.scrollArea::after { grid-row: 4; }
+
+.quickSwitcher {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+}
+
+.collapsed .quickSwitcher {
+  display: none;
+}
 
 .scrollFade {
   position: absolute;
@@ -759,7 +769,7 @@
 
 .panelList {
   grid-column: 2;
-  grid-row: 2;
+  grid-row: 3;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -852,7 +862,7 @@
 /* The workspace seat stays mounted while its wide and rail bodies change. */
 .regionArea {
   grid-column: 2;
-  grid-row: 4;
+  grid-row: 5;
   min-height: 0;
   min-width: 0;
   display: flex;

@@ -11,6 +11,7 @@ import {
   resolveTenantUpdateTarget,
   tenantFeedbackEnvironment,
   tenantProductNameEnvironment,
+  tenantWorkbenchEnvironment,
   verifyTenantProfileBundle,
 } from '../src/tenant-profile.ts'
 
@@ -51,7 +52,7 @@ function manifest(overrides: Record<string, unknown> = {}): Record<string, unkno
       copyright: 'Copyright © 2026 Acme',
       protocol: { name: 'Acme', scheme: 'dsh' },
       dataDirs: { dshHomeDirName: '.acme', agentsHomeDirName: '.acme-agents' },
-      links: { website: 'https://www.acme.com', docs: '', feedback: '' },
+      links: { website: 'https://www.acme.com', docs: '', feedback: '', workbench: '' },
     },
     runtime: {
       origin: 'https://dsh.acme.com',
@@ -124,6 +125,7 @@ describe('desktop tenant profile', () => {
     expect(loaded?.profilePath).toBe(join(profileDir, 'acme.json'))
     expect(readFileSync(loaded!.overlayPath, 'utf8')).toContain('- id: llm-deepseek')
     expect(tenantFeedbackEnvironment(loaded)).toEqual({ DSH_TENANT_FEEDBACK_ENABLED: 'true' })
+    expect(tenantWorkbenchEnvironment(loaded)).toEqual({})
     expect(tenantProductNameEnvironment(loaded)).toEqual({ DSH_TENANT_PRODUCT_NAME: 'Acme 助手' })
   })
 
@@ -139,7 +141,7 @@ describe('desktop tenant profile', () => {
       brand: {
         ...brand,
         feedbackEnabled: false,
-        links: { website: '', docs: '', feedback: 'https://dsh.acme.com/feedback' },
+        links: { website: '', docs: '', feedback: 'https://dsh.acme.com/feedback', workbench: 'https://dsh.mldong.com/' },
       },
     }
     writeFileSync(join(profileDir, 'acme.json'), signedBundle(privateKey, custom).bundle)
@@ -159,7 +161,9 @@ describe('desktop tenant profile', () => {
       DSH_TENANT_FEEDBACK_ENABLED: 'false',
       DSH_TENANT_FEEDBACK_URL: 'https://dsh.acme.com/feedback',
     })
+    expect(tenantWorkbenchEnvironment(loaded)).toEqual({ DSH_TENANT_WORKBENCH_URL: 'https://dsh.mldong.com/' })
     expect(tenantFeedbackEnvironment(undefined)).toEqual({})
+    expect(tenantWorkbenchEnvironment(undefined)).toEqual({})
     expect(tenantProductNameEnvironment(loaded)).toEqual({ DSH_TENANT_PRODUCT_NAME: 'Acme 助手' })
     expect(tenantProductNameEnvironment(undefined)).toEqual({})
   })

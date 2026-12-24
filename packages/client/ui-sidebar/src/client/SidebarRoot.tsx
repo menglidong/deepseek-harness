@@ -377,6 +377,9 @@ export function SidebarRoot({
           className={css.scrollArea}
           data-sidebar-scrollport={wide ? '' : undefined}
         >
+          <div className={css.quickSwitcher} data-dsh-sidebar-quick-switcher="">
+            {renderSlot('sidebar.quickSwitcher', { wide, startSession, usePanelInfo })}
+          </div>
           {panels.length > 0 && (
             <nav className={css.panelList} aria-label={t('panels.label')}>
               {panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (

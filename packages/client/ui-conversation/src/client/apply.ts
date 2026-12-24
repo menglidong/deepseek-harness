@@ -596,7 +596,10 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     yield slots.register({
       name: 'main',
       key: 'conversation',
-      children: { 'main.conversation': { kind: 'single', scope: 'session-maybe', inject: shellInjected } },
+      children: {
+        'main.conversation': { kind: 'single', scope: 'session-maybe', inject: shellInjected },
+        'desktop.workbench.frame': { kind: 'single', scope: 'root' },
+      },
     }, ConversationPanel)
     yield registerConversationRoot()
     yield registerConversationContent()

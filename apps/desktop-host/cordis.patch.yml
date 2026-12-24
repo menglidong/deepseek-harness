@@ -2,3 +2,9 @@
     - id: remote-config
       name: '@deepseek-ai/dsh-remote-config'
       disabled: false
+    - id: desktop-workbenches
+      name: dsh-desktop-workbenches
+      disabled: false
+      config:
+        root: !!js dshHomePath('desktop-workbenches')
+        enableSubmission: false

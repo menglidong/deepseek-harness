@@ -45,6 +45,7 @@ export interface DesktopTenantProfileManifest {
       readonly website?: string
       readonly docs?: string
       readonly feedback?: string
+      readonly workbench?: string
     }
   }
   readonly runtime: {
@@ -190,17 +191,22 @@ function parseBrand(value: unknown): DesktopTenantProfileManifest['brand'] {
   let links: DesktopTenantProfileManifest['brand']['links']
   if (brand.links !== undefined) {
     const rawLinks = record(brand.links, 'brand.links')
-    onlyKeys(rawLinks, ['website', 'docs', 'feedback'], 'brand.links')
+    onlyKeys(rawLinks, ['website', 'docs', 'feedback', 'workbench'], 'brand.links')
     const website = validateOptionalHttpUrl(rawLinks.website, 'brand.links.website')
     const docs = validateOptionalHttpUrl(rawLinks.docs, 'brand.links.docs')
     const feedback = validateOptionalHttpUrl(rawLinks.feedback, 'brand.links.feedback')
     if (feedback !== undefined && new URL(feedback).protocol !== 'https:') {
       throw new Error('desktop tenant: brand.links.feedback must use https')
     }
+    const workbench = validateOptionalHttpUrl(rawLinks.workbench, 'brand.links.workbench')
+    if (workbench !== undefined && new URL(workbench).protocol !== 'https:') {
+      throw new Error('desktop tenant: brand.links.workbench must use https')
+    }
     const parsedLinks = {
       ...(website === undefined ? {} : { website }),
       ...(docs === undefined ? {} : { docs }),
       ...(feedback === undefined ? {} : { feedback }),
+      ...(workbench === undefined ? {} : { workbench }),
     }
     if (Object.keys(parsedLinks).length > 0) links = parsedLinks
   }
@@ -700,6 +706,14 @@ export function tenantFeedbackEnvironment(
     DSH_TENANT_FEEDBACK_ENABLED: feedback,
     ...(url === undefined || url === '' ? {} : { DSH_TENANT_FEEDBACK_URL: url }),
   }
+}
+
+/** Host environment override for the tenant's workbench creation entry URL. */
+export function tenantWorkbenchEnvironment(
+  profile: LoadedDesktopTenantProfile | undefined,
+): Record<string, string> {
+  const url = profile?.manifest.brand.links?.workbench
+  return url === undefined || url === '' ? {} : { DSH_TENANT_WORKBENCH_URL: url }
 }
 
 /** Host environment override for the tenant's product display name. */

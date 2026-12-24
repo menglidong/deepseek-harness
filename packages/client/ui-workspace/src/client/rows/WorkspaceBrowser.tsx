@@ -808,7 +808,7 @@ interface RemoteSearchState {
 
 /** Flat search body: local metadata matches plus the current Host result page. */
 function SearchResults({
-  useSessions,
+  list,
   useSessionStatus,
   open,
   onUnarchive,
@@ -821,7 +821,8 @@ function SearchResults({
   usePanelInfo,
   useSessionAccess,
   t,
-}: Pick<WorkspaceBrowserProps, 'useSessions' | 'useSessionStatus' | 'open' | 't' | 'usePanelInfo' | 'useSessionAccess'> & {
+}: Pick<WorkspaceBrowserProps, 'useSessionStatus' | 'open' | 't' | 'usePanelInfo' | 'useSessionAccess'> & {
+  list: SessionListState
   workspaces: readonly WorkspaceView[]
   archivedSessionIds: readonly SessionNode['id'][]
   /** Search matches follow the archived filter selected for the list. */
@@ -833,7 +834,6 @@ function SearchResults({
   resultLimit: number
 }) {
   const panelActive = usePanelInfo(info => info.activePanelId !== null)
-  const list = useSessions(s => s)
   const statuses = useSessionStatus(s => s)
   const currentRemote = remote.query === query
     ? remote
@@ -935,6 +935,8 @@ export function WorkspaceBrowser({
   requestSessionRename,
   notifyArchivedNotOpenable,
   renameWorkspace, useWorkspaceActionRequest, settleWorkspaceAction,
+  isSessionVisible,
+  isWorkspaceVisible,
   deleteWorkspace,
   insertWorkspaceBefore,
   unarchiveSession,
@@ -944,6 +946,8 @@ export function WorkspaceBrowser({
   useDirectoryFlow,
   useHeaderActionCount,
   useHostInfo,
+  useSessionVisibility,
+  useWorkspaceVisibility,
   useShortcuts,
   useWorkspaceShortcuts,
   requestSearch,
@@ -959,17 +963,31 @@ export function WorkspaceBrowser({
   const addShortcut = shortcuts.find(row => row.id === 'workspace.add')
   const shortcutState = useWorkspaceShortcuts(state => state)
   // Ordering remains live while the rail or search replaces the list body.
-  const list = useSessions(state => state)
+  const sourceList = useSessions(state => state)
+  const sessionVisibilityRevision = useSessionVisibility(revision => revision)
+  const workspaceVisibilityRevision = useWorkspaceVisibility(revision => revision)
+  const list = useMemo(() => {
+    const ids = sourceList.ids.filter(isSessionVisible)
+    const visible = new Set<SessionId>(ids)
+    return {
+      ...sourceList,
+      ids,
+      byId: Object.fromEntries(Object.entries(sourceList.byId).filter(([id]) => visible.has(id as SessionId))),
+    }
+  }, [isSessionVisible, sessionVisibilityRevision, sourceList])
   const storedWorkspaces = useWorkspaces(state => state.items)
   // The resolved name, not `t`, is the memo dependency: the bound seat keeps
   // its identity across a language switch.
   const defaultWorkspaceName = t('workspace.defaultName')
   const workspaces = useMemo(
-    () => storedWorkspaces.map(workspace => ({
-      ...workspace,
-      title: workspaceDisplayTitle(workspace.title, defaultWorkspaceName),
-    })),
-    [storedWorkspaces, defaultWorkspaceName],
+    () => storedWorkspaces
+      .filter(workspace => isWorkspaceVisible(workspace.workspaceId))
+      .map(workspace => ({
+        ...workspace,
+        sessionIds: workspace.sessionIds.filter(isSessionVisible),
+        title: workspaceDisplayTitle(workspace.title, defaultWorkspaceName),
+      })),
+    [storedWorkspaces, defaultWorkspaceName, isSessionVisible, sessionVisibilityRevision, isWorkspaceVisible, workspaceVisibilityRevision],
   )
   const workspacePhase = useWorkspaces(state => state.phase)
   const workspaceStreamState = useWorkspaces(state => state.state)
@@ -1410,7 +1428,7 @@ export function WorkspaceBrowser({
             <SearchResults
               usePanelInfo={usePanelInfo}
               useSessionAccess={useSessionAccess}
-              useSessions={useSessions}
+              list={list}
               useSessionStatus={useSessionStatus}
               open={openSearchResult}
               onUnarchive={onSessionUnarchive}

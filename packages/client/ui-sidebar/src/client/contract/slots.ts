@@ -33,6 +33,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     }
   }
   interface SlotMap {
+    /**
+     * Optional switcher rendered above the global panel list in the sidebar
+     * scroll area. Deployments use it to switch between workbenches and the
+     * native conversation.
+     */
+    'sidebar.quickSwitcher': { kind: 'single'; scope: 'root'; owner: SidebarQuickSwitcherOwnerProps }
     /** Non-interactive notification inside the collapsed sidebar expand button. */
     'sidebar.toggle.badge': { kind: 'single'; scope: 'root'; owner: Record<never, never> }
     /**
@@ -104,6 +110,16 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export interface SidebarBrandMarkOwnerProps {
   /** Requested square edge in pixels. */
   size: number
+}
+
+/** Owner share of the optional quick-switcher row above the panel list. */
+export interface SidebarQuickSwitcherOwnerProps {
+  /** Whether the sidebar renders wide content (false = collapsed rail). */
+  wide: boolean
+  /** Start a New Session through the shared Workspace navigation. */
+  startSession: (workspaceId?: WorkspaceId) => void
+  /** Read the selected main panel, including workbench-owned panels. */
+  usePanelInfo: PropsRuntime<'sidebar'>['usePanelInfo']
 }
 
 /** Empty owner share for the sidebar brand-name occupant. */
@@ -271,6 +287,7 @@ export type SidebarRootComponentProps =
   & PropsRenderSlots<
     | 'sidebar.brand.mark'
     | 'sidebar.brand.name'
+    | 'sidebar.quickSwitcher'
     | 'sidebar.toggle.badge'
     | 'sidebar.panellist.actions'
     | 'sidebar.workspaces'

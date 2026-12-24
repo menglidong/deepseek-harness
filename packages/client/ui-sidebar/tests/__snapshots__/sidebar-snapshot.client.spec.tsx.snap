@@ -73,6 +73,16 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
         class="scrollArea"
       >
         <div
+          class="quickSwitcher"
+          data-dsh-sidebar-quick-switcher=""
+        >
+          <div
+            data-plugin=""
+            data-slot="sidebar.quickSwitcher"
+            style="display: contents;"
+          />
+        </div>
+        <div
           class="regionArea"
         >
           <div
@@ -246,6 +256,16 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
         data-sidebar-scrollport=""
       >
         <div
+          class="quickSwitcher"
+          data-dsh-sidebar-quick-switcher=""
+        >
+          <div
+            data-plugin=""
+            data-slot="sidebar.quickSwitcher"
+            style="display: contents;"
+          />
+        </div>
+        <div
           class="regionArea"
         >
           <div
@@ -377,6 +397,16 @@ exports[`sidebar shell snapshots > renders the collapsed rail after the crossfad
       <div
         class="scrollArea"
       >
+        <div
+          class="quickSwitcher"
+          data-dsh-sidebar-quick-switcher=""
+        >
+          <div
+            data-plugin=""
+            data-slot="sidebar.quickSwitcher"
+            style="display: contents;"
+          />
+        </div>
         <div
           class="regionArea"
         >
@@ -551,6 +581,16 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
         data-sidebar-scrollport=""
       >
         <div
+          class="quickSwitcher"
+          data-dsh-sidebar-quick-switcher=""
+        >
+          <div
+            data-plugin=""
+            data-slot="sidebar.quickSwitcher"
+            style="display: contents;"
+          />
+        </div>
+        <div
           class="regionArea"
         >
           <div
@@ -723,6 +763,16 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
         class="scrollArea"
         data-sidebar-scrollport=""
       >
+        <div
+          class="quickSwitcher"
+          data-dsh-sidebar-quick-switcher=""
+        >
+          <div
+            data-plugin=""
+            data-slot="sidebar.quickSwitcher"
+            style="display: contents;"
+          />
+        </div>
         <div
           class="regionArea"
         >
