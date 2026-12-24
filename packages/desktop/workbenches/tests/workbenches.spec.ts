@@ -37,7 +37,8 @@ function packedTarball(manifest: Record<string, unknown>): Buffer {
 }
 
 function tarballFetch(tarball: Buffer) {
-  return async () => new Response(tarball, {
+  const body = Uint8Array.from(tarball)
+  return async () => new Response(body, {
     status: 200,
     headers: { 'content-length': String(tarball.length) },
   })
@@ -157,7 +158,7 @@ describe('published catalog validation', () => {
     expect(() => validatePublishedCatalog(catalog([catalogEntry({ id: 'other/starter' })])))
       .toThrow('Invalid workbench catalog identity.')
     const entry = catalogEntry()
-    entry.screenshots[0].url = 'http://dsh.mldong.com/cover.png'
+    entry.screenshots = [{ url: 'http://dsh.mldong.com/cover.png', alt: '封面', sha256: 'b'.repeat(64), width: 1200, height: 630, bytes: 1024 }]
     expect(() => validatePublishedCatalog(catalog([entry]))).toThrow('Invalid workbench catalog screenshot.')
   })
 
@@ -185,7 +186,7 @@ describe('published catalog validation', () => {
     expect(() => validatePublishedCatalog(catalog([catalogEntry({ source: undefined })])))
       .toThrow('Invalid workbench catalog identity.')
     const entry = catalogEntry({ source: undefined, url: 'https://github.com/gaia/starter' })
-    expect(validatePublishedCatalog(catalog([entry])).workbenches[0].id).toBe('gaia/starter')
+    expect(validatePublishedCatalog(catalog([entry])).workbenches[0]?.id).toBe('gaia/starter')
   })
 })
 

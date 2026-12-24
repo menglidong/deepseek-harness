@@ -27,6 +27,36 @@ export interface MarketInstallStore {
 
 export function createMarketInstallStore(root: string): MarketInstallStore
 
+export interface WorkbenchInstallTarget {
+  pluginSpec: string
+  expectedPluginName: string
+  expectedVersion: string
+  npmIntegrity?: string
+  cleanup: () => Promise<void>
+}
+
+export interface ResolveInstallTargetOptions {
+  fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>
+  temporaryRoot?: string
+}
+
+export interface MarketInstallEntry {
+  distribution: {
+    type?: string
+    name?: string
+    version?: string
+    url?: string
+    sha256?: string
+    integrity?: string
+    commit?: string
+  }
+}
+
+export function resolveInstallTarget(
+  entry: MarketInstallEntry,
+  options?: ResolveInstallTargetOptions,
+): Promise<WorkbenchInstallTarget>
+
 export class MarketInstallError extends Error {
   constructor(message: string, status?: number, code?: 'download_failed' | 'download_interrupted' | 'invalid_download_url' | 'unsafe_download_url' | 'confirmation_required', params?: { diagnostic: string } | { updateRisk: 'local' | 'modified' })
   status: number
