@@ -66,7 +66,7 @@ export function validatePublishedManifest(
 ): DeclarativeManifest
 export function validateDeclarativeUi(value: unknown): DeclarativeUiSpec
 export function createDeclarativeReader(options?: {
-  fetch?: typeof fetch
+  fetch?: (url: string, init?: RequestInit) => Promise<Response>
   cacheRoot?: string
   getCatalog?: () => Promise<unknown> | unknown
   shellVersion?: string
