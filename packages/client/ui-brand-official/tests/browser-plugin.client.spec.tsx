@@ -108,6 +108,12 @@ describe('GAIA browser-brand plugin', () => {
     expect(name.container.querySelector('svg')?.getAttribute('viewBox')).toBe('151 7 91 25')
     name.unmount()
 
+    vi.stubGlobal('__DSH_TENANT_PRODUCT_NAME__', 'GAIA 智能体')
+    const tenantName = render(<GaiaBrandName />)
+    expect(tenantName.container.textContent).toBe('GAIA 智能体')
+    expect(tenantName.container.querySelector('svg')).toBeNull()
+    tenantName.unmount()
+
     const mark = render(<GaiaBrandMark size={34} />)
     expect(mark.container.querySelector('svg')?.getAttribute('height')).toBe('34')
     mark.rerender(<GaiaBrandMark size={24} />)
