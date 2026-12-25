@@ -14,13 +14,18 @@ permissions:
 jobs:
   cleanup:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       QINIU_ACCESS_KEY: ${{ secrets.ACCESS_KEY }}
       QINIU_SECRET_KEY: ${{ secrets.SECRET_KEY }}
       QINIU_BUCKET: ${{ secrets.BUCKET_NAME }}
       TARGET_PREFIX: ${{ inputs.prefix }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          clean: true
+
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -97,3 +102,23 @@ jobs:
             process.exit(1);
           });
           NODE
+
+      - name: Refresh CDN cache for deleted objects
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://qiniu.mldong.com/${TARGET_PREFIX}"
+          node apps/desktop/scripts/refresh-qiniu.mjs \
+            "${base}app-update.yml" \
+            "${base}app.asar" \
+            "${base}asar-host-cordis.patch.yml" \
+            "${base}asar-host-package.json" \
+            "${base}asar-lib-main.js" \
+            "${base}asar-root-package.json" \
+            "${base}asar-version-files.json" \
+            "${base}asar-workbench-client.js" \
+            "${base}asar-workbench-package.json" \
+            "${base}gaia-0.4.0-alpha.1-win-x64-unsigned.exe" \
+            "${base}inspect-report.json" \
+            "${base}tenant-profile.json" \
+            "${base}tenant-public-keys.json"
