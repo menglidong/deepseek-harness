@@ -143,28 +143,25 @@ jobs:
           }
 
           fs.rmSync(ASAR_OUT, { recursive: true, force: true })
-          asar.extractAll(asarPath, ASAR_OUT)
           const version = pkg.version
           const versionFiles = []
           const dshClientVersionFiles = []
           let versionOccurrences = 0
-          const walk = dir => {
-            for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-              const file = path.join(dir, ent.name)
-              if (ent.isDirectory()) { walk(file); continue }
-              if (!ent.isFile() || fs.statSync(file).size > 80 * 1024 * 1024) continue
-              const buffer = fs.readFileSync(file)
-              if (buffer.subarray(0, 4096).includes(0)) continue
-              const text = buffer.toString('utf8')
-              const count = text.split(version).length - 1
-              if (count > 0) {
-                versionOccurrences += count
-                versionFiles.push({ path: path.relative(ASAR_OUT, file).replace(/\\/g, '/'), count })
-              }
-              if (text.includes('DSH_CLIENT_VERSION')) dshClientVersionFiles.push(path.relative(ASAR_OUT, file).replace(/\\/g, '/'))
+          for (const entry of entries) {
+            let info
+            try { info = asar.statFile(asarPath, entry.replace(/^\//, '')) } catch { continue }
+            if (!info || info.unpacked || info.size === 0 || info.size > 80 * 1024 * 1024) continue
+            let buffer
+            try { buffer = readEntry(entry) } catch { continue }
+            if (buffer.subarray(0, 4096).includes(0)) continue
+            const text = buffer.toString('utf8')
+            const count = text.split(version).length - 1
+            if (count > 0) {
+              versionOccurrences += count
+              versionFiles.push({ path: entry.replace(/^\//, ''), count })
             }
+            if (text.includes('DSH_CLIENT_VERSION')) dshClientVersionFiles.push(entry.replace(/^\//, ''))
           }
-          walk(ASAR_OUT)
           versionFiles.sort((a, b) => b.count - a.count || a.path.localeCompare(b.path))
           report.asar.versionSearch = {
             version,
