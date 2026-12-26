@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包通过公开的 `sessionStats` 值，为客户端提供全会话轮次与步骤计数，以及 LLM、工具、首 token 和解码墙钟时间。这些数字来自完整的持久日志，因此分页与压缩（compaction）不会改变它们。当客户端必须在重新加载或缩减历史记录后显示一致的会话统计时，请使用本包。
+本包通过公开的 `sessionStats` 值，为客户端提供全会话轮次与步骤计数，以及 LLM、工具、首个可见输出和输出计时。这些数字来自完整的持久日志，因此分页与压缩（compaction）不会改变它们。当客户端必须在重新加载或缩减历史记录后显示一致的会话统计时，请使用本包。
 
 ## 目录
 
@@ -43,8 +43,8 @@ kind: "package-reference"
 | `steps` | 已关闭的步——完成、失败、取消与 max-tokens 的步全部计入 |
 | `llmMs` | 组装出消息的步的模型墙钟时间之和 |
 | `toolMs` | 匹配的 `tool/call` → `tool/result` 墙钟时间之和 |
-| `ttftMs` / `ttftSteps` | 首 token 延迟之和及其承载步数 |
-| `decodeMs` / `decodeTokens` | 上报用量的步的解码墙钟时间与提供方输出 token 之和 |
+| `ttftMs` / `ttftSteps` | 步开始到首个非空可见输出增量的延迟之和及其承载步数；隐藏思考 token 可能先于该增量产生 |
+| `outputMs` / `outputTokens` | 上报有效用量的步的模型墙钟时间与提供方输出 token 之和；包含隐藏思考 token |
 
 每个字段的初始值均为 0。客户端通过投影快照和变更流接收完整的值。缺少 `sessionStats` 键表示统计数据不可用，此时 [Chat 输入框](../../client/ui-chat/README.zh.md#turn-token-usage)不显示活动统计控件。
 
@@ -81,8 +81,8 @@ agent loop（智能体循环）为每个已开始的步骤追加一条 `step/end
 ### 折叠规则
 
 - 注册表比较状态和视图的引用。更新进行中的步骤或尚未返回结果的工具调用时，可能再次发布相同的总数。客户端每次都读取一组完整的总数。
-- 首 token 延迟记录首个非空 delta chunk，并在步内 `llm/retry` 后保留。
-- 只有同时记录了首 token 和有效的提供方用量报告的步骤才会累加解码时间与 token 数。
+- 首个可见输出延迟记录首个非空 delta chunk，并在步内 `llm/retry` 后保留。
+- 输出时间与 token 数在每个带有效提供方用量报告的已组装消息上累加。输出时间覆盖完整模型步（`step/start` → `assistant/message`），因为提供方可能把从未作为流式增量出现的隐藏思考 token 计入输出。
 - 工具耗时统计按调用 ID 匹配 `tool/result` 与已记录的 `tool/call`。投影单元在 `turn/end` 时清除仍未返回结果的调用。
 
 </details>
@@ -118,6 +118,8 @@ agent loop（智能体循环）为每个已开始的步骤追加一条 `step/end
 
 - **步数统计的是已发生的工作，而非可见输出**——在产生任何可见内容前就失败的步仍以 `step/end` 关闭并计入；被崩溃打断的步在会话重新加载后计入，届时崩溃恢复补写合成的 `step/end`。
 - **模型计时需要消息。** 已中断的 `assistant/message` 和达到 token 上限时产生的空消息均计入模型耗时。取消时若只记录了 `assistant/attempt`，则不计入模型耗时。工具耗时单独计算。
+- **首个可见输出延迟不总是 TTFT。** 隐藏思考的提供方在可见输出开始前不发送流式增量，此时 `ttftMs` 度量的是较晚的可见起点。
+- **输出速度是有效模型吞吐。** `outputTokens / outputMs` 覆盖预填充、隐藏思考和可见生成，不是可见流解码速度。
 - **计数是日志口径，不是 surface 口径**——消息后来被压缩掉的步仍然计入；数字描述整个会话，而非当前模型可见 surface。
 - **仅在组合了投影注册表时挂载**——其他装配不提供 `sessionStats` 键。
 

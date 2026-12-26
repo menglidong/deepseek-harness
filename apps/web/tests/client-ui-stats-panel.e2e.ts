@@ -64,8 +64,8 @@ const LONG_PROMPT = Array.from({ length: 4 }, (_, index) => `Compare screenshot 
 
 /** English measurement labels the card layout must attach to its data cells. */
 const MEASUREMENT_LABELS = {
-  context: 'Context', output: 'Output', cache: 'Cache hit', ttft: 'First token',
-  model: 'Model time', tps: 'Output speed', tool: 'Tool time', time: 'Total time',
+  context: 'Context', output: 'Output', cache: 'Cache hit', ttft: 'First visible output',
+  model: 'Model time', tps: 'Avg output speed', tool: 'Tool time', time: 'Total time',
 } as const
 
 /** Compact stream whose first token arrives at the absolute Session time `firstTokenAt`. */

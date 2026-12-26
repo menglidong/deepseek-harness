@@ -4,8 +4,10 @@
  * with empty content can still report usage.
  *
  * Model time spans step/start to assistant/message, including interrupted
- * replies. The first non-empty delta survives an in-step retry. Decode time
- * runs from that delta to the message on steps reporting output tokens.
+ * replies. The first non-empty visible delta survives an in-step retry.
+ * Output time uses that full model span for steps reporting provider output
+ * tokens: providers may hide reasoning tokens that are billed in outputTokens
+ * but never appear as stream deltas before visible output starts.
  * Tool time pairs tool/call and tool/result by callId.
  *
  * @module @deepseek-ai/dsh-session-stats/projection
@@ -26,14 +28,14 @@ interface SessionStatsTotals {
   llmMs: number
   /** Summed matched tool call→result wall time, ms. */
   toolMs: number
-  /** Summed first-token latency over `ttftSteps`, ms. */
+  /** Summed first-visible-output latency over `ttftSteps`, ms. */
   ttftMs: number
-  /** Steps carrying a recorded first token. */
+  /** Steps carrying a recorded first visible output delta. */
   ttftSteps: number
-  /** Summed decode wall time over usage-reporting steps, ms. */
-  decodeMs: number
-  /** Summed provider output tokens over the same steps. */
-  decodeTokens: number
+  /** Summed model wall time over steps reporting valid output tokens, ms. */
+  outputMs: number
+  /** Summed provider output tokens over `outputMs` steps. */
+  outputTokens: number
 }
 
 /**
@@ -58,8 +60,8 @@ const sessionStatsSchema = z.object({
   toolMs: z.number().nonnegative(),
   ttftMs: z.number().nonnegative(),
   ttftSteps: z.number().int().nonnegative(),
-  decodeMs: z.number().nonnegative(),
-  decodeTokens: z.number().nonnegative(),
+  outputMs: z.number().nonnegative(),
+  outputTokens: z.number().nonnegative(),
 }).strict()
 
 /**
@@ -93,7 +95,7 @@ function usageOutputTokens(usage: unknown): number | null {
 /** The `sessionStats` unit registered on `ctx.sessionProjections` (exported for the unit spec). */
 export const sessionStatsProjectionDefinition = {
   key: 'sessionStats',
-  stateVersion: 1,
+  stateVersion: 2,
   stateSchema: sessionStatsStateSchema,
   init: () => ({
     turns: 0,
@@ -102,8 +104,8 @@ export const sessionStatsProjectionDefinition = {
     toolMs: 0,
     ttftMs: 0,
     ttftSteps: 0,
-    decodeMs: 0,
-    decodeTokens: 0,
+    outputMs: 0,
+    outputTokens: 0,
     lastTurn: null,
     openStep: null,
     pendingCalls: {},
@@ -127,21 +129,22 @@ export const sessionStatsProjectionDefinition = {
         const open = state.openStep
         if (open === null || open.turn !== event.data.turn || open.step !== event.data.step) return state
         const firstToken = open.firstTokenTime ?? assistantStreamFirstTokenTime(event.data.stream) ?? null
+        const elapsed = Math.max(0, event.time - open.startTime)
         // One assembled message per step: closing the boundary means a
         // defensive duplicate cannot accrue twice.
         const next: SessionStatsState = {
           ...state,
-          llmMs: state.llmMs + Math.max(0, event.time - open.startTime),
+          llmMs: state.llmMs + elapsed,
           openStep: null,
         }
         if (firstToken !== null) {
           next.ttftMs += Math.max(0, firstToken - open.startTime)
           next.ttftSteps += 1
-          const outputTokens = usageOutputTokens(event.data.usage)
-          if (outputTokens !== null) {
-            next.decodeMs += Math.max(0, event.time - firstToken)
-            next.decodeTokens += outputTokens
-          }
+        }
+        const outputTokens = usageOutputTokens(event.data.usage)
+        if (outputTokens !== null) {
+          next.outputMs += elapsed
+          next.outputTokens += outputTokens
         }
         return next
       }
@@ -186,8 +189,8 @@ export const sessionStatsProjectionDefinition = {
       toolMs: state.toolMs,
       ttftMs: state.ttftMs,
       ttftSteps: state.ttftSteps,
-      decodeMs: state.decodeMs,
-      decodeTokens: state.decodeTokens,
+      outputMs: state.outputMs,
+      outputTokens: state.outputTokens,
     }),
     summary: false,
   },

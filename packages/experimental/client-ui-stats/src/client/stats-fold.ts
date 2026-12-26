@@ -639,8 +639,8 @@ export function stepMetrics(state: StatsStepState): StatsStepMetrics {
   const ttft = isNumber(start) && isNumber(first) ? Math.max(0, first - start) : null
   const model = isNumber(start) && isNumber(message) ? Math.max(0, message - start) : null
   const decode = isNumber(first) && isNumber(message) ? Math.max(0, message - first) : null
-  const tps = isNumber(decode) && decode > 0 && isNumber(output) && output > 0
-    ? output / (decode / 1000)
+  const tps = isNumber(model) && model > 0 && isNumber(output) && output > 0
+    ? output / (model / 1000)
     : null
   const settled = isNumber(message)
   const calls = callList(state.calls)

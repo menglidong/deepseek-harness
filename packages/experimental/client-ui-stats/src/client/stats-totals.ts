@@ -30,7 +30,7 @@ export function totalsFromProjections(
     ttftPending: 0,
     model: stats.steps === 0 ? null : stats.llmMs,
     modelPending: 0,
-    tps: stats.steps > 0 && stats.decodeMs > 0 ? stats.decodeTokens / (stats.decodeMs / 1_000) : null,
+    tps: stats.steps > 0 && stats.outputMs > 0 ? stats.outputTokens / (stats.outputMs / 1_000) : null,
     tool: stats.steps === 0 ? null : stats.toolMs,
     toolPending: 0,
     toolWall: stats.steps === 0 ? null : stats.toolMs,

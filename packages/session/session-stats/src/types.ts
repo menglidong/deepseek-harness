@@ -28,14 +28,24 @@ export interface SessionStatsProjection {
   llmMs: number
   /** Summed tool wall time over `tool/call` → `tool/result` pairs matched by callId. */
   toolMs: number
-  /** Summed first-token latency (`step/start` → first non-empty delta chunk) over `ttftSteps`. */
+  /**
+   * Summed latency from `step/start` to the first non-empty visible output
+   * delta over `ttftSteps`. Hidden reasoning tokens may precede that delta,
+   * so this is not necessarily the model's first generated token.
+   */
   ttftMs: number
-  /** Steps carrying a recorded first token. */
+  /** Steps carrying a recorded first visible output delta. */
   ttftSteps: number
-  /** Summed decode wall time (first token → `assistant/message`) over steps that also report output tokens. */
-  decodeMs: number
-  /** Summed provider output tokens over the same decode-timed steps. */
-  decodeTokens: number
+  /**
+   * Summed model wall time (`step/start` → `assistant/message`) over steps
+   * reporting valid provider output tokens.
+   */
+  outputMs: number
+  /**
+   * Summed provider output tokens over `outputMs` steps; includes hidden
+   * reasoning tokens when the provider bills them as output.
+   */
+  outputTokens: number
 }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {

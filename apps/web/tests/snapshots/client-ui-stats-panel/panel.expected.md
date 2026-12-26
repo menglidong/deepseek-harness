@@ -1,15 +1,15 @@
 - table "Statistics":
   - rowgroup:
-    - row "Turn / step Trigger Execution Context Output Cache hit First token Model time Output speed Tool time Total time":
+    - row "Turn / step Trigger Execution Context Output Cache hit First visible output Model time Avg output speed Tool time Total time":
       - columnheader "Turn / step"
       - columnheader "Trigger"
       - columnheader "Execution"
       - columnheader "Context"
       - columnheader "Output"
       - columnheader "Cache hit"
-      - columnheader "First token"
+      - columnheader "First visible output"
       - columnheader "Model time"
-      - columnheader "Output speed"
+      - columnheader "Avg output speed"
       - columnheader "Tool time"
       - columnheader "Total time"
   - rowgroup:

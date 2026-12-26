@@ -10,8 +10,8 @@ const STATS: SessionStatsProjection = {
   toolMs: 200_000,
   ttftMs: 1_200,
   ttftSteps: 8,
-  decodeMs: 300_000,
-  decodeTokens: 60_000,
+  outputMs: 300_000,
+  outputTokens: 60_000,
 }
 
 const USAGE: TokenUsageProjection = {
@@ -63,8 +63,8 @@ describe('whole-session totals', () => {
     expect(empty.wall).toBeNull()
   })
 
-  it('keeps a zero-token step session explicit and drops speed without decode time', () => {
-    const totals = totalsFromProjections({ ...STATS, decodeMs: 0, decodeTokens: 0 }, {
+  it('keeps a zero-token step session explicit and drops speed without output time', () => {
+    const totals = totalsFromProjections({ ...STATS, outputMs: 0, outputTokens: 0 }, {
       ...USAGE, uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0,
     })!
     expect(totals.context).toBe(0)

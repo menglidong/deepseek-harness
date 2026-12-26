@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package gives clients whole-session turn and step counts plus LLM, tool, first-token, and decode wall times through the public `sessionStats` value. The figures come from the complete durable log, so paging and compaction do not change them. Use it when a client must display consistent conversation statistics across reloads and reduced history.
+This package gives clients whole-session turn and step counts plus LLM, tool, first-visible-output, and output timing through the public `sessionStats` value. The figures come from the complete durable log, so paging and compaction do not change them. Use it when a client must display consistent conversation statistics across reloads and reduced history.
 
 ## Table of Contents
 
@@ -43,8 +43,8 @@ Mount the plugin beside the session store and the projection registry when clien
 | `steps` | Closed steps — completed, failed, cancelled, and max-tokens steps all count |
 | `llmMs` | Summed model wall time over steps that assembled a message |
 | `toolMs` | Summed matched `tool/call` → `tool/result` wall time |
-| `ttftMs` / `ttftSteps` | Summed first-token latency and the steps carrying it |
-| `decodeMs` / `decodeTokens` | Summed decode wall time and provider output tokens over usage-reporting steps |
+| `ttftMs` / `ttftSteps` | Summed latency from step start to the first non-empty visible output delta, and the steps carrying it; hidden reasoning may precede that delta |
+| `outputMs` / `outputTokens` | Summed model wall time and provider output tokens over steps reporting valid usage; includes hidden reasoning tokens |
 
 Every field starts at 0. Clients receive the whole value through the projection snapshot and change feed. A missing `sessionStats` key means the figures are unavailable. The [Chat composer](../../client/ui-chat/README.md#turn-token-usage) omits the activity control in that case.
 
@@ -81,8 +81,8 @@ The fold state holds the eight totals plus in-flight boundaries: `lastTurn` (tur
 ### Fold rules
 
 - The registry compares state and view references. Updates to an open step or a pending tool call can publish the same totals again. Clients read each value as a complete set of totals.
-- First-token latency records the first non-empty delta chunk and survives an in-step `llm/retry`.
-- Decode time and tokens accrue only over steps with a first token and a valid provider usage report.
+- First-visible-output latency records the first non-empty delta chunk and survives an in-step `llm/retry`.
+- Output time and tokens accrue on every assembled message with a valid provider usage report. Output time spans the full model step (`step/start` → `assistant/message`) because providers may bill hidden reasoning tokens that never appear as stream deltas.
 - Tool time includes each `tool/result` with a recorded `tool/call` for the same call ID. The unit drops pending calls at `turn/end`.
 
 </details>
@@ -118,6 +118,8 @@ These limits define what the figures describe and when the unit is absent. They 
 
 - **Steps count work attempted, not visible output** — a step that failed before producing visible content still closes with `step/end` and counts; a step interrupted by a crash counts after the session reloads, when crash recovery appends its synthetic `step/end`.
 - **Model timing requires a message.** An interrupted `assistant/message` contributes model time, as does an empty max-tokens message. A cancellation that records only an `assistant/attempt` contributes no model time. Tool timing is independent.
+- **First-visible-output latency is not always TTFT.** A provider that hides reasoning emits no stream delta until visible output starts, so `ttftMs` then measures that later visible start.
+- **Output speed is effective model throughput.** `outputTokens / outputMs` covers prefill, hidden reasoning, and visible generation; it is not visible-stream decode speed.
 - **Counts are log-scoped, not surface-scoped** — steps whose messages were later compacted away stay counted; the figures describe the whole session, not the current model-visible surface.
 - **Mounted only where the projection registry is composed** — other assemblies serve no `sessionStats` key.
 

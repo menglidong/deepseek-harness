@@ -1260,7 +1260,7 @@ describe('turn rows', () => {
     const useProjection = (key: string): unknown => key === 'sessionStats'
       ? {
         turns: 10, steps: 80, llmMs: 400_000, toolMs: 200_000,
-        ttftMs: 1_200, ttftSteps: 8, decodeMs: 300_000, decodeTokens: 60_000,
+        ttftMs: 1_200, ttftSteps: 8, outputMs: 300_000, outputTokens: 60_000,
       }
       : key === 'tokenUsage'
         ? {

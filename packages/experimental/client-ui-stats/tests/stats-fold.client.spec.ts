@@ -1247,7 +1247,7 @@ describe('step metric derivation', () => {
     expect(metrics.ttft).toBe(100)
     expect(metrics.model).toBe(500)
     expect(metrics.decode).toBe(400)
-    expect(metrics.tps).toBeCloseTo(40 / 0.4)
+    expect(metrics.tps).toBeCloseTo(40 / 0.5)
     expect(metrics.context).toBe(600)
     expect(metrics.output).toBe(40)
     expect(metrics.cacheRead).toBe(400)
@@ -1288,12 +1288,24 @@ describe('step metric derivation', () => {
     expect(noMessage.tps).toBeNull()
   })
 
-  it('derives speed only from a positive decode span and output', () => {
-    const zeroSpan = stepMetrics(stateOf({
+  it('derives speed from the full model span and positive output', () => {
+    const zeroDecode = stepMetrics(stateOf({
       startTime: 1_000, firstTokenTime: 1_200, messageTime: 1_200, usage,
     }))
-    expect(zeroSpan.decode).toBe(0)
-    expect(zeroSpan.tps).toBeNull()
+    expect(zeroDecode.decode).toBe(0)
+    expect(zeroDecode.tps).toBeCloseTo(40 / 0.2)
+    const hiddenReasoning = stepMetrics(stateOf({
+      startTime: 1_000, firstTokenTime: 41_000, messageTime: 42_000,
+      usage: { inputTokens: 10, outputTokens: 1_000 },
+    }))
+    expect(hiddenReasoning.ttft).toBe(40_000)
+    expect(hiddenReasoning.decode).toBe(1_000)
+    expect(hiddenReasoning.tps).toBeCloseTo(1_000 / 41)
+    const zeroModel = stepMetrics(stateOf({
+      startTime: 1_500, firstTokenTime: 1_100, messageTime: 1_500, usage,
+    }))
+    expect(zeroModel.model).toBe(0)
+    expect(zeroModel.tps).toBeNull()
     const zeroOutput = stepMetrics(stateOf({
       startTime: 1_000, firstTokenTime: 1_100, messageTime: 1_500,
       usage: { inputTokens: 10, outputTokens: 0 },

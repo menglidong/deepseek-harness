@@ -194,17 +194,19 @@ describe('turn aggregation', () => {
     expect(turn.wall).toBeNull()
   })
 
-  it('derives turn speed only when decode and output are both positive', () => {
+  it('derives turn speed from matched model spans and output', () => {
     const fast = aggregateTurn(1, [
-      metricsOf({ step: 1, decode: 2_000, output: 50 }),
-      metricsOf({ step: 2, decode: 2_000, output: 50 }),
+      metricsOf({ step: 1, model: 2_000, output: 50 }),
+      metricsOf({ step: 2, model: 2_000, output: 50 }),
     ])
     expect(fast.tps).toBeCloseTo(100 / 4)
-    const noDecode = aggregateTurn(1, [metricsOf({ decode: 0, output: 50 })])
-    expect(noDecode.decode).toBe(0)
-    expect(noDecode.tps).toBeNull()
-    const noOutput = aggregateTurn(1, [metricsOf({ decode: 2_000, output: 0 })])
+    const noModel = aggregateTurn(1, [metricsOf({ model: 0, output: 50 })])
+    expect(noModel.model).toBe(0)
+    expect(noModel.tps).toBeNull()
+    const noOutput = aggregateTurn(1, [metricsOf({ model: 2_000, output: 0 })])
     expect(noOutput.tps).toBeNull()
+    const noUsage = aggregateTurn(1, [metricsOf({ model: 2_000, output: null })])
+    expect(noUsage.tps).toBeNull()
   })
 
   it('weights the turn cache level by measured prompt tokens and keeps the last context', () => {
@@ -275,7 +277,7 @@ describe('turn aggregation', () => {
     ])
     const second = aggregateTurn(2, [
       metricsOf({
-        step: 1, startTime: 700, endTime: 1_200, context: 300, output: 30, decode: 500,
+        step: 1, startTime: 700, endTime: 1_200, context: 300, output: 30, decode: 500, model: 300,
         cacheRead: 250, cacheWrite: 10, tool: 75, toolWall: 60, wall: 500,
       }),
     ])
@@ -292,9 +294,9 @@ describe('turn aggregation', () => {
     expect(latest.cacheHit).toBe(0.8)
     expect(latest.ttft).toBe(150)
     expect(latest.ttftPending).toBe(0)
-    expect(latest.model).toBe(300)
-    expect(latest.modelPending).toBe(1)
-    expect(latest.tps).toBeCloseTo(60 / 2)
+    expect(latest.model).toBe(600)
+    expect(latest.modelPending).toBe(0)
+    expect(latest.tps).toBeCloseTo(60 / 0.6)
     expect(latest.tool).toBe(125)
     expect(latest.toolPending).toBe(0)
     expect(latest.toolWall).toBe(100)

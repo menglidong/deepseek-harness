@@ -312,7 +312,7 @@ function measuredStep(turn: number, step: number, startTime: number, endTime: nu
     ttft: 100,
     model: 400,
     decode: 300,
-    tps: 40 / 0.3,
+    tps: 40 / 0.4,
     output: 40,
     tool: 200,
     toolWall: 200,
