@@ -8,3 +8,6 @@
       config:
         root: !!js dshHomePath('desktop-workbenches')
         enableSubmission: false
+    - id: dsh-mobile
+      name: dsh-mobile-plugin
+      disabled: !!js process.env.GAIA_DISABLE_MOBILE_PLUGIN === '1'

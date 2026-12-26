@@ -12,6 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
 import { localDragResource } from './file-drag.ts'
+import { seedMobilePluginDefaults } from './mobile-plugin-defaults.ts'
 import * as sharedTexture from './shared-texture.ts'
 
 import { installDesktopUpdateTaskControl } from './update-tasks.ts'
@@ -57,6 +58,13 @@ async function main(): Promise<void> {
   if (tenantOverlay !== undefined && !isAbsolute(tenantOverlay)) throw new Error('--tenant-overlay must be absolute')
   // Set before the launch-environment snapshot and profile evaluation; empty means the payload sits beside the runtime directory.
   process.env.DSH_PRIMARY_RUNTIME = process.argv[4] || join(runtimeDir, '..', 'runtime', 'primary-runtime')
+  if (process.env.GAIA_DISABLE_MOBILE_PLUGIN !== '1') {
+    try {
+      seedMobilePluginDefaults()
+    } catch (error) {
+      console.error('desktop-host: failed to seed mobile plugin defaults:', error)
+    }
+  }
   const installAnchor = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
   const profile = loadProfileDirectory('dsh', projectDir, installAnchor)
   reportSkippedBundles('dsh', profile)

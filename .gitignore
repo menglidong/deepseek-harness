@@ -6,6 +6,9 @@ apps/desktop/.env.macos
 apps/desktop/*.p12
 node_modules/
 lib/
+# Vendored mobile plugin: published tarball contents with prebuilt runtime lib/.
+!/packages/desktop/mobile-plugin/lib/
+!/packages/desktop/mobile-plugin/dsh-mobile-credentials/lib/
 *.tsbuildinfo
 pnpm-debug.log
 .pnpm-store/

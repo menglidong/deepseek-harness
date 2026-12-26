@@ -34,7 +34,8 @@
     "@deepseek-ai/dsh-shared-texture": "workspace:*",
     "@deepseek-ai/dsh-remote-config": "workspace:*",
     "@deepseek-ai/dsh-credentials-local": "workspace:*",
-    "dsh-desktop-workbenches": "workspace:*"
+    "dsh-desktop-workbenches": "workspace:*",
+    "dsh-mobile-plugin": "workspace:*"
   },
   "devDependencies": {
     "ws": "^8.21.3",
