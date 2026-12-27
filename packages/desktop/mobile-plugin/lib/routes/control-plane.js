@@ -397,6 +397,8 @@ function registerControlPlaneRoutes(deps) {
     getSidecarSnapshot = () => null,
     getMirrorPush = () => null,
     getMirrorPushFailures = () => null,
+    // 桌面账号桥：面板账号卡出扫码登录二维码时，用当前桌面登录态向网关申请一次性登录码。
+    getAccountBridge = () => null,
     getLanProxyStats = () => null,
     // **外壳**暴露的换代服务（`dshMobilePluginRuntime`）。更新的机制住在外壳里，而这几条
     // 路由住在代里 —— 代被换掉之后服务还在，接口也就跟着活下来。
@@ -1337,6 +1339,50 @@ function registerControlPlaneRoutes(deps) {
     try { await syncSidecar() } catch (error) { applyError = String(error?.message || error) }
     sendJson(res, 200, { ...status(), ...(applyError ? { applyError } : {}) })
   }) })
+  // 手机扫码登录二维码：桌面已登录账号时，用宿主内存里的账号 token 向网关申请一次性登录码，
+  // 再由宿主渲染成 SVG。不在响应里回显 code / token；网关侧单次消费、120 秒过期。
+  registerRoute({ kind: 'exact', path: '/api/relay/account/qr-login', auth: 'anonymous', handler: localOnly('POST', async (_req, res) => {
+    const bridge = typeof getAccountBridge === 'function' ? getAccountBridge() : null
+    if (!bridge || typeof bridge.createLoginQr !== 'function') {
+      return sendJson(res, 503, { ok: false, error: { code: 'unavailable', message: '账号桥不可用，请重启 DSH 后再试' } })
+    }
+    let result = null
+    try {
+      result = await bridge.createLoginQr()
+    } catch {
+      result = { ok: false, code: 'qr-create-failed' }
+    }
+    if (!result || result.ok !== true) {
+      const code = result && typeof result.code === 'string' && result.code ? result.code : 'qr-create-failed'
+      const messages = {
+        'not-signed-in': '尚未登录账号，请先在桌面端登录',
+        'account-token-invalid': '账号登录已过期，请在桌面端重新登录',
+        'account-forbidden': '当前账号无权限生成登录二维码',
+        'gateway-unavailable': '无法连接网关，请检查网络',
+        'session-unavailable': '无法读取账号登录态，请重启 DSH 后再试',
+        'qr-create-failed': '生成登录二维码失败，请稍后重试',
+      }
+      const status = code === 'not-signed-in' ? 409
+        : code === 'account-token-invalid' ? 401
+          : code === 'account-forbidden' ? 403
+            : 502
+      return sendJson(res, status, { ok: false, error: { code, message: messages[code] || messages['qr-create-failed'] } })
+    }
+    const payload = JSON.stringify({ v: 1, type: 'dsh-mobile-login', origin: result.origin, code: result.code })
+    let svg = ''
+    try {
+      svg = await QRCode.toString(payload, {
+        type: 'svg',
+        errorCorrectionLevel: 'M',
+        margin: 2,
+        width: 220,
+        color: { dark: '#141414', light: '#FFFFFF' },
+      })
+    } catch {
+      return sendJson(res, 500, { ok: false, error: { code: 'qr-render-failed', message: '生成登录二维码失败，请稍后重试' } })
+    }
+    return sendJson(res, 200, { ok: true, svg, expiresAt: result.expiresAt })
+  }) })
   registerRoute({ kind: 'exact', path: '/api/relay/regenerate', auth: 'anonymous', handler: localOnly('POST', async (_req, res) => {
     // 换码的同时必须换票据（`core.rotatePairing` 一次换两格）：只换码不换票据，截图里那张
     // 二维码的票据还能再配一台；只换票据不换码，旧码在旧形状那条路上还能用。
@@ -1898,6 +1944,7 @@ const WEB_ACCESS_ROUTES = new Set([
   '/api/relay/regenerate',
   '/api/relay/onboarded',
   '/api/relay/devices',
+  '/api/relay/account/qr-login',
   '/api/relay/devices/revoke',
   '/api/relay/devices/history/clear',
   // 手机直连隧道（Tailcat）的查看与管理。

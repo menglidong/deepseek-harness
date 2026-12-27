@@ -723,6 +723,7 @@ function apply(ctx) {
 
   mount('控制面路由', () => registerControlPlaneRoutes({
     registerRoute,
+    getAccountBridge: () => accountBridge,
     // 更新的机制住在外壳（`lib/index.js`）里，代这边只把它开成本机接口。取不到就如实报
     // 不可用（`lib/impl.js` 被单独挂载时就是这样）。
     getPluginRuntime: () => (typeof ctx.get === 'function' ? ctx.get('dshMobilePluginRuntime') : null),

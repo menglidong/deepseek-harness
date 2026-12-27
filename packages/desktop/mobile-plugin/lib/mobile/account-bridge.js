@@ -494,6 +494,25 @@ function createAccountBridge(deps) {
     };
   }
 
+  async function createLoginQr() {
+    const resolved = await resolveSession();
+    if (resolved.error) return { ok: false, code: 'session-unavailable' };
+    if (!resolved.session) return { ok: false, code: 'not-signed-in' };
+    const session = resolved.session;
+    const result = await postGateway(session.origin, '/api/v0/mobile/qr/login/create', {
+      'x-dsh-auth-token': session.token,
+    }, {});
+    if (result.networkError) return { ok: false, code: 'gateway-unavailable' };
+    if (result.status === 401) return { ok: false, code: 'account-token-invalid' };
+    if (result.status === 403) return { ok: false, code: 'account-forbidden' };
+    const qrCode = result.bizData && typeof result.bizData.code === 'string' ? result.bizData.code.trim() : '';
+    const expiresAt = result.bizData && Number.isFinite(result.bizData.expiresAt) ? result.bizData.expiresAt : 0;
+    if (result.status !== 200 || result.bizCode !== 0 || !qrCode || !expiresAt) {
+      return { ok: false, code: 'qr-create-failed' };
+    }
+    return { ok: true, origin: session.origin, code: qrCode, expiresAt };
+  }
+
   function start() {
     if (started) return bridge;
     started = true;
@@ -530,6 +549,7 @@ function createAccountBridge(deps) {
     reconcile,
     status,
     attachService,
+    createLoginQr,
   };
   return bridge;
 }
