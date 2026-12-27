@@ -42,6 +42,8 @@ const { sendJson, sendHtml, htmlEtag } = require('./shared/http-util.js')
 const { localOnly, trustedLocalUi, readJson } = require('./http/routing.js')
 const { createGuarded } = require('./mobile/guarded.js')
 const { registerMobileRoutes } = require('./routes/mobile-api.js')
+const { createAccountBridge } = require('./mobile/account-bridge.js')
+const { version: PLUGIN_VERSION } = require('../package.json')
 // 语音流断开是 voice 模块自己的事，直接从它的网关取：经移动端路由表转手时那个名字不在导出面上。
 const { dropVoiceDeviceStreams } = require('./mobile/voice/routes.js')
 const { registerControlPlaneRoutes, probeLoopbackVerdict } = require('./routes/control-plane.js')
@@ -413,7 +415,7 @@ function apply(ctx) {
   // （实现被单独挂载 / 测试）时退回本地创建，行为与从前一致。配置由这一代组装后交给它。
   // 下发配置的闭包同样会被外壳持有的 sidecar 跨代调用，沿用上面挂载时缓存的父端口 / 绑定地址，
   // 免得本代 ctx 已 inactive 时现读 ctx.webServer 抛错，把重启与配置下发全打挂（隧道、frpc、P2P）。
-  const buildSidecarConfig = (lanPort) => ({ enabled: state.enabled, relayUrl: state.relayUrl, relayUrls: core.relayAddressesOf(state).relayUrls, instanceId: state.instanceId, previousInstanceId: state.previousInstanceId || '', pairingCode: state.pairingCode, pairingTicket: state.pairingTicket || '', pairingTier: permissions.isKnownTier(state.pairingTier) ? state.pairingTier : permissions.DEFAULT_TIER, name: state.name, upstreamPort: webPortForSidecar, upstreamHost: webHostForSidecar, lanPort, lanPortLockReason: portLock(), lanEnabled: effectiveLanEnabled(), lanDiscoveryEnabled: state.lanDiscoveryEnabled !== false, lanSecret: state.lanSecret, registerSecret: state.registerSecret, license: state.license, tunnelIngressPort: state.tunnelIngressPort || 0, ipVersionPolicy: state.ipVersionPolicy })
+  const buildSidecarConfig = (lanPort) => ({ enabled: state.enabled, relayUrl: state.relayUrl, relayUrls: core.relayAddressesOf(state).relayUrls, instanceId: state.instanceId, previousInstanceId: state.previousInstanceId || '', pairingCode: state.pairingCode, pairingTicket: state.pairingTicket || '', pairingTier: permissions.isKnownTier(state.pairingTier) ? state.pairingTier : permissions.DEFAULT_TIER, name: state.name, upstreamPort: webPortForSidecar, upstreamHost: webHostForSidecar, lanPort, lanPortLockReason: portLock(), lanEnabled: effectiveLanEnabled(), lanDiscoveryEnabled: state.lanDiscoveryEnabled !== false, lanSecret: state.lanSecret, registerSecret: state.registerSecret, license: state.license, hostCredential: state.hostCredential || '', tunnelIngressPort: state.tunnelIngressPort || 0, ipVersionPolicy: state.ipVersionPolicy })
   let hostedSidecar = null
   try { hostedSidecar = typeof ctx.get === 'function' ? ctx.get('dshMobileSidecarHost') || null : null } catch { hostedSidecar = null }
   // pluginLibDir 显式传本代目录（re-fork 前清的是正在跑的这份缓存）；buildConfig 字段集是 worker 启动契约
@@ -602,16 +604,30 @@ function apply(ctx) {
    */
   let quicStatsOf = () => null
   const quicPilotStatsOf = () => (quicPilotEnabledOf(state) ? quicStatsOf() : null)
+  let accountBridge = null
+  const accountStatus = () => (accountBridge ? accountBridge.status() : { state: 'signed-out', origin: '', userId: '', displayName: '', boundAt: 0, hostKeyId: '', error: null })
   const status = () => {
     const snapshot = baseStatus()
     const quic = quicPilotStatsOf()
-    return quic ? { ...snapshot, quicPilot: quic } : snapshot
+    const account = accountStatus()
+    return { ...snapshot, account, ...(quic ? { quicPilot: quic } : {}) }
   }
   function applyServices() {
     settle(() => syncSidecar())
     // 总控入口可能在这次配置里被填上 / 清空：跟着复核一次（清空 = 断开并停止重连）。
     settle(() => control.sync())
   }
+  // 桌面账号桥：桌面 Host 已登录网关账号时把本机实例绑定到该账号，拿到 hostCredential 供隧道
+  // 注册；登出/换号时解绑并清掉本地凭据，触发 sidecar 重建隧道。账号 token 只在桥内存里。
+  accountBridge = createAccountBridge({
+    hostContext,
+    state,
+    saveState: () => core.saveState(state),
+    onChanged: () => applyServices(),
+    credentials,
+    version: PLUGIN_VERSION,
+    log: (message) => warn(message),
+  })
   // 回环判据的落盘与自动体检：探测时机在 relay/loopback-auto，记账在 relay/ingress-verdict-store，
   // 这里只把依赖交进去。apply 用迟绑定的 verdictApplier，控制面挂路由时会把它填成同一份 applier。
   loopbackAuto = createLoopbackAutoWiring({
@@ -977,7 +993,9 @@ function apply(ctx) {
       applyServices()
     })
     applyServices()
+    accountBridge.start()
     return () => {
+      accountBridge.stop()
       loopbackAuto.stop()
       stopWatching()
       // 不在这里 `sidecar.stop()`：facade 的生命周期由上面 `${name}: facade sidecar`

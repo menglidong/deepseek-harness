@@ -103,6 +103,15 @@ const RemoteControlSettingsSchema = z.object({
   // PROTOCOL.md 里 register 那行与中转 README 的准入一节）。**只写不回显**：只有隧道
   // 握手头与注册帧带它，status / pairing / 二维码 / 手机配置口一律不读这一格。
   license: z.string().max(200).default(''),
+  // 账号模式绑定（桌面账号桥写入；只写不回显，hostCredential 只往隧道走）。
+  accountOrigin: z.string().max(300).default(''),
+  accountUserId: z.string().max(64).default(''),
+  accountName: z.string().max(128).default(''),
+  accountBoundAt: z.number().step(1).min(0).default(0),
+  hostKeyId: z.string().max(32).default(''),
+  hostCredential: z.string().max(512).default(''),
+  hostCredentialPrevious: z.string().max(512).default(''),
+  accountDevicesCleaned: z.boolean().default(false),
   // 手机优先用哪条地址：空 = 不指定（按宿主网卡优先级排）。选择只挪候选顺序、不删候选，
   // 理由与边界见 relay/lan-network.cjs 的 orderCandidates 与 relay.json 那条地图条目。
   preferredLanAddress: z.string().max(64).default(''),
@@ -208,6 +217,16 @@ function configOf(state) {
     registerSecret: typeof state.registerSecret === 'string' ? state.registerSecret : '',
     // 激活码同样只往 sidecar 走：这里只是「存不存得住」的那一格，没有任何出口回显它的值。
     license: typeof state.license === 'string' ? state.license.trim() : '',
+    // 账号绑定字段：hostCredential / hostCredentialPrevious 只进 sidecar 重建隧道，不回显；
+    // 其余是面板与账号桥的绑定元数据。
+    accountOrigin: typeof state.accountOrigin === 'string' ? state.accountOrigin.trim().replace(/\/+$/, '') : '',
+    accountUserId: typeof state.accountUserId === 'string' ? state.accountUserId : '',
+    accountName: typeof state.accountName === 'string' ? state.accountName : '',
+    accountBoundAt: Number.isFinite(state.accountBoundAt) && state.accountBoundAt > 0 ? state.accountBoundAt : 0,
+    hostKeyId: typeof state.hostKeyId === 'string' ? state.hostKeyId : '',
+    hostCredential: typeof state.hostCredential === 'string' ? state.hostCredential.trim() : '',
+    hostCredentialPrevious: typeof state.hostCredentialPrevious === 'string' ? state.hostCredentialPrevious.trim() : '',
+    accountDevicesCleaned: state.accountDevicesCleaned === true,
     preferredLanAddress: typeof state.preferredLanAddress === 'string' ? state.preferredLanAddress : '',
     manualLanUrl: typeof state.manualLanUrl === 'string' ? state.manualLanUrl.trim().replace(/\/+$/, '') : '',
     manualIpv6Url: typeof state.manualIpv6Url === 'string' ? state.manualIpv6Url.trim().replace(/\/+$/, '') : '',

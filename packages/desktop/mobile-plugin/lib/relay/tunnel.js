@@ -105,6 +105,8 @@ class RelayTunnel {
     // **握手阶段**就从请求头判它，判不过直接回 401、连 ws 都不建，所以它必须跟着握手走；
     // 注册帧那份是给「连上之后被吊销」复核用的（见 PROTOCOL.md 的 register 那行）。
     this.license = typeof opts.license === 'string' ? opts.license.trim() : '';
+    // 账号模式下网关按这枚每实例凭据认宿主归属；不带它的隧道注册会被网关拒绝。
+    this.hostCredential = typeof opts.hostCredential === 'string' ? opts.hostCredential.trim() : '';
     // 读取隔离：可选的本地快照读取回调，命中时直接回（不再连主进程）。
     this.readSnapshot = typeof opts.readSnapshot === 'function' ? opts.readSnapshot : null;
     this.onRegistered = opts.onRegistered || (() => {});
@@ -464,6 +466,9 @@ class RelayTunnel {
       name: this.name,
       // 中转用它判版本门槛（MIN_PLUGIN_VERSION）；老中转不读它，多一个字段没有影响。
       version: PLUGIN_VERSION,
+      // 账号模式网关读：注册帧带凭据，按 dsh_mobile_host 验实例归属与账号状态。
+      ...(this.hostCredential ? { hostCredential: this.hostCredential } : {}),
+      proto: 2,
       // 可选：与中转端 TUNNEL_REGISTER_SECRET 对应，防止他人抢注 instanceId。
       ...(this.registerSecret ? { secret: this.registerSecret } : {}),
       // 可选：限制模式的激活码，供控制台在注册帧这一轮复核（租期中途被吊销的那种）。
@@ -577,7 +582,7 @@ class RelayTunnel {
           // 老中转回的是空载荷，`parseJson` 给空对象，于是判定为「存」——与以前完全一样。
           const registered = parseJson(frame.payload);
           this.relayMirror = registered.mirror !== false;
-          this.tunnelGuard = registered.tunnelAuth === 'secret'
+          this.tunnelGuard = (registered.tunnelAuth === 'secret' || registered.tunnelAuth === 'host-credential')
             ? 'enforced'
             : (registered.tunnelAuth === 'none' ? 'open' : 'unknown');
           // blob 的 TTL 跟着回执走：老中转发的是空载荷/旧字段，`Number(undefined)` 是 NaN，

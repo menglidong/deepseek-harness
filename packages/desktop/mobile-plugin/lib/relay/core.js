@@ -85,6 +85,16 @@ function defaultState() {
     // 中转控制台限制模式的激活码（空 = 没填）。与注册密钥并列：只往隧道握手与注册帧走，
     // 不回显给手机、二维码或状态；开放模式下填不填都不影响连接。
     license: '',
+    // 账号模式绑定（桌面账号桥写入）：hostCredential 只往隧道走、任何状态/配置口都不回显；
+    // hostCredentialPrevious 只在离线登出/换号时暂存旧凭据用于下次注册接管实例。
+    accountOrigin: '',
+    accountUserId: '',
+    accountName: '',
+    accountBoundAt: 0,
+    hostKeyId: '',
+    hostCredential: '',
+    hostCredentialPrevious: '',
+    accountDevicesCleaned: false,
     // 手机优先用哪条地址（空 = 不指定）。它是 `RemoteControlSettingsSchema` 里的一项，
     // 写它不碰 sidecar（那份配置是 `impl.js` 的 `buildConfig` 逐字段拼的，不带它）。
     preferredLanAddress: '',

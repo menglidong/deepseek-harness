@@ -131,7 +131,7 @@ const git = require('../mobile/git.js');
 // 权限与 head 校验全在宿主，插件只做收敛与转发，不暴露任意 Git/GraphQL。
 const forge = require('../mobile/forge.js');
 const forgeWorktree = require('../mobile/forge-worktree.js');
-const pairing = require('../mobile/pairing.js');
+const accountJoin = require('../mobile/account-join.js');
 // 设备批量同步（docs/device-batch-sync.md）：一次性入场券 + 密文收件箱。
 const sync = require('../mobile/sync.js');
 const { createTransferTickets } = require('../mobile/transfer-tickets.js');
@@ -964,31 +964,25 @@ function registerMobileRoutes(deps) {
   // 差别只在网络路径。旧实现把它长在独立的中转进程里，换成 Rust 中转时整块漏了搬，
   // 于是手机上点「配对并添加」收到的是宿主的 405。
   // 同一份 handler 供 web 口正路与旧入口 /__lan_pair 共用：配对前手机没有凭据，两条都不包 guarded。
-  const pairHandler = pairing.createPairHandler({
+  // 账号模式入网（免扫码）：手机登录账号后由网关签发一次性 joinToken，用宿主公钥加密信封完成
+  // 设备密钥交换与 T1 签发。请求进来时手机还没有设备凭据，同样不包 guarded；资格由 joinToken +
+  // 网关 hostCredential 校验承担（见 lib/mobile/account-join.js）。与 /pair 一样登记为匿名路由。
+  const joinHandler = accountJoin.createAccountJoinHandler({
     state,
-    core,
     credentials: credentialsEntry(),
-    pairingApproval,
-    // 配对响应顺手把宿主当前的直连候选带回去（与 `/connection-info` 同一份取值）：
-    // 手输公网地址配对时没有二维码，这是手机拿到内网地址的唯一机会。
-    lanCandidates: safeLanCandidates,
-    ipv6Candidates: safeIpv6Candidates,
-    lanPort: lanPortInUse,
-    // 批量同步导入的新手机带着 `ticketId` 来配：从这张券表取券当票据（一次性）。不传它就
-    // 只认得面板二维码那张 state 票据。
-    transferTickets,
-    // 配对成功即换码 + 换票据（§5.1）：谁截了二维码，那张图从这一刻起就没用了。
-    rotatePairing,
-    // 协议 v2 的配对封包里要下发实例历史密钥（HK）。取值器惰性生成并落盘。
     getHistoryKey,
-    // 配对回包顺手带上总控入口与设备令牌：补「配过但还没连过一次」的盲区（见 mobile/pairing.js）。
-    getControl,
-    log: (...args) => console.warn('[dsh-mobile-plugin] [pair]', ...args),
+    hostPlatform: () => (pairingApproval && typeof pairingApproval.hostPlatform === 'function'
+      ? pairingApproval.hostPlatform().platform
+      : process.platform),
+    log: (...args) => console.warn('[dsh-mobile-plugin] [join]', ...args),
   })
-  registerRoute({ kind: 'exact', path: '/api/mobile/v1/pair', handler: pairHandler })
-  // 手填的公网直连地址指向 web 口时，手机对非中转地址固定打 /__lan_pair；宿主静态路由只收
-  // GET/HEAD，会回 405。web 口补上这条别名，走 registerRoute（匿名 + withTraffic，理由同上）。
-  registerRoute({ kind: 'exact', path: '/__lan_pair', handler: pairHandler })
+  registerRoute({ kind: 'exact', path: '/api/mobile/v1/account/join', handler: joinHandler })
+  // 旧扫码配对入口已退役（2026-12-27 账号模式）：保留路径回 410 明确告知升级，不再签发任何凭据。
+  const pairRetired = async (_req, res) => {
+    sendJson(res, 410, { ok: false, code: 'pairing-retired', error: '扫码配对已停用，请在 App 中登录账号' })
+  }
+  registerRoute({ kind: 'exact', path: '/api/mobile/v1/pair', handler: pairRetired })
+  registerRoute({ kind: 'exact', path: '/__lan_pair', handler: pairRetired })
 
   // 设备批量同步：申领一次性入场券 + 换机回执收发。三条端点、两条注册（ack 按 method
   // 分派写 / 读，宿主 webServer 一个路径只能挂一个 handler），都走 route() 即包 guarded ——

@@ -412,7 +412,8 @@ function tunnelSignature(c) {
   // ipVersionPolicy 进签名：改了协议族策略要重建隧道，否则已连的那条仍按旧策略出站。
   // license 同样进签名：激活码是握手时的准入凭证，换了它必须重连一次才生效——不重建的话
   // 面板上填完码、隧道仍挂着旧的拒绝态，用户会以为「填了也没用」。
-  return JSON.stringify([Boolean(c.enabled), c.relayUrl || '', Array.isArray(c.relayUrls) ? c.relayUrls : [], c.instanceId || '', c.upstreamPort || 0, c.upstreamHost || '', c.registerSecret || '', c.license || '', c.ipVersionPolicy || 'auto'])
+  // hostCredential 同样进签名：账号登出/换号/重注册换了每实例凭据，隧道必须重建带上新值。
+  return JSON.stringify([Boolean(c.enabled), c.relayUrl || '', Array.isArray(c.relayUrls) ? c.relayUrls : [], c.instanceId || '', c.upstreamPort || 0, c.upstreamHost || '', c.registerSecret || '', c.license || '', c.hostCredential || '', c.ipVersionPolicy || 'auto'])
 }
 /** 「这份配置里哪几项决定局域网代理要重建」。 */
 function lanSignature(c) {
@@ -521,6 +522,7 @@ function openTunnel(route, race = null) {
     ipVersionPolicy: config.ipVersionPolicy,
     registerSecret: config.registerSecret,
     license: config.license,
+    hostCredential: config.hostCredential,
     lanUrls: currentLanUrls(),
     readSnapshot: snapshotRead,
     // 实例身份守卫：只有还活着的那个隧道实例才许改状态。onClose / start().catch
@@ -879,7 +881,7 @@ async function configure(next) {
   // `relayUrls` 在白名单里，而且从这一轮起**进签名**（见 tunnelSignature）：地址组或它的
   // 顺序变了就要重新择路。白名单缺了它，宿主下发这一格会直接抛 unknown configuration
   // field，整次配置下发失败。
-  const allowed = ['enabled', 'relayUrl', 'relayUrls', 'instanceId', 'previousInstanceId', 'pairingCode', 'pairingTicket', 'pairingTier', 'name', 'upstreamPort', 'upstreamHost', 'lanPort', 'lanPortLockReason', 'lanEnabled', 'lanDiscoveryEnabled', 'lanSecret', 'registerSecret', 'license', 'tunnelIngressPort', 'ipVersionPolicy']
+  const allowed = ['enabled', 'relayUrl', 'relayUrls', 'instanceId', 'previousInstanceId', 'pairingCode', 'pairingTicket', 'pairingTier', 'name', 'upstreamPort', 'upstreamHost', 'lanPort', 'lanPortLockReason', 'lanEnabled', 'lanDiscoveryEnabled', 'lanSecret', 'registerSecret', 'license', 'hostCredential', 'tunnelIngressPort', 'ipVersionPolicy']
   if (Object.keys(next).some(key => !allowed.includes(key))) throw new Error('unknown configuration field')
   if (next.ipVersionPolicy !== undefined && !['auto', 'ipv4-first', 'ipv4-only'].includes(next.ipVersionPolicy)) throw new Error('invalid ipVersionPolicy')
   if (typeof next.instanceId !== 'string' || next.instanceId.length > 128) throw new Error('invalid instanceId')
@@ -897,6 +899,7 @@ async function configure(next) {
   if (next.registerSecret !== undefined && (typeof next.registerSecret !== 'string' || next.registerSecret.length > 512)) throw new Error('invalid registerSecret')
   // 激活码只收字符串、上限与宿主那份 schema（200）同一个数；空串是合法值 = 清掉。
   if (next.license !== undefined && (typeof next.license !== 'string' || next.license.length > 200)) throw new Error('invalid license')
+  if (next.hostCredential !== undefined && (typeof next.hostCredential !== 'string' || next.hostCredential.length > 512)) throw new Error('invalid hostCredential')
   // 只重建真正变了的那一半：
   //   - 决定隧道「连到哪台、以谁的身份连」的字段变了才重建隧道；
   //   - 决定局域网监听的字段变了才重建局域网代理；
