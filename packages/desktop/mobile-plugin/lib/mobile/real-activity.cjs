@@ -18,7 +18,7 @@ const ACTIONS = new Set([
   'session/goal', 'session/queue/update', 'question/respond', 'approval/respond',
   'workspace/create', 'workspace/add-directory', 'workspace/delete', 'workspace/move', 'workspace/move-session',
   'workspace/rename', 'workspace/archive-session', 'workspace/unarchive-session',
-  'workspace/pin-session', 'workspace/unpin-session', 'workspace/clear-archived',
+  'workspace/pin-session', 'workspace/unpin-session', 'workspace/clear-archived', 'workspace/delete-session',
   'directory/create',
   'session/file', 'session/archive', 'file/read',
 ])

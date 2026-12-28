@@ -78,6 +78,7 @@ const actionCardsHandler = require('../mobile/action-cards.js');
 const workspaces = require('../mobile/workspaces.js');
 const directoryListing = require('../mobile/directory-listing.js');
 const archiveClean = require('../mobile/archive-clean.js');
+const sessionDelete = require('../mobile/session-delete.js');
 const sessionLog = require('../mobile/session-log.js');
 const hostSettings = require('../mobile/host-settings.js');
 const channels = require('../mobile/channels.js');
@@ -1210,6 +1211,8 @@ function registerMobileRoutes(deps) {
   // 「清理所有已归档的对话」（侧栏归档视图的文字按钮）：按 workspace.list 的归档集合全量清理，
   // 且 body 必须带 confirm: true（磁盘删除不可恢复）。
   route('/api/mobile/v1/workspace/clear-archived', archiveClean.handleClearArchived)
+  // 单会话永久删除：与归档清理共用「排队、宿主下次启动删盘」语义，需显式 confirm。
+  route('/api/mobile/v1/workspace/delete-session', sessionDelete.handleDeleteSession)
   // Git 管理器（docs/git-manager.md）：手机上的仓库概览 / 变更 / 历史 / 分支都是读，
   // 暂存 / 提交 / 切分支是写。能力面是一组固定命名的动词，不接受透传命令；每个请求都带
   // workspaceId 与（可选的）仓库根，插件再校验它确实属于这个项目识别出来的仓库。

@@ -70,6 +70,7 @@ const { enrichLoopback } = require('../relay/port-owner.cjs');
 // 回环入口判据：自检只负责把回环 health 的结论记进来，落点 / 兜底原因由状态视图同一份判据读。
 const ingressGuard = require('../relay/ingress-guard.cjs');
 const readReceipt = require('../read-receipt.cjs');
+const sessionDelete = require('../mobile/session-delete.js');
 // 客户端半边的活体台账：两条绿点同步通道都是「单向轮询 + 无回执」，不记账就永远分不开
 // 「那半边根本没在跑」和「跑了但没清掉」（详见 lib/desktop-half-stats.cjs 的文件头）。
 const desktopHalf = require('../desktop-half-stats.cjs');
@@ -1297,6 +1298,10 @@ function registerControlPlaneRoutes(deps) {
     // 否则 App 的会话列表缓存会被永久压住。
     if (advanced > 0) invalidateSessionList(ctx)
     return sendJson(res, 200, { ok: true, cleared })
+  }) })
+  // 桌面端会话右键「永久删除会话」：先归档隐藏，再排队由宿主下次启动删盘。
+  registerRoute({ kind: 'exact', path: '/api/relay/session-delete', handler: localOnly('POST', async (req, res) => {
+    return sessionDelete.handleDesktopDeleteSession(ctx, req, res)
   }) })
   // The process-level error ledger (see lib/host-guard.cjs). "Stop an unknown
   // error before it kills DSH" is only actionable if the faults are visible, and

@@ -401,6 +401,7 @@ const MAP = Object.freeze({
   '/api/mobile/v1/workspace/pin-session': V.FILES_WRITE,
   '/api/mobile/v1/workspace/unpin-session': V.FILES_WRITE,
   '/api/mobile/v1/workspace/clear-archived': V.FILES_WRITE,
+  '/api/mobile/v1/workspace/delete-session': V.FILES_WRITE,
   '/api/mobile/v1/git/stage': V.FILES_WRITE,
   '/api/mobile/v1/git/unstage': V.FILES_WRITE,
   '/api/mobile/v1/git/commit': V.FILES_WRITE,

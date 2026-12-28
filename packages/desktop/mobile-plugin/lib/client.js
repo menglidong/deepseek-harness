@@ -103,6 +103,16 @@ window.__ModuleLoader__.load({
 .dshm_iconRow{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;line-height:20px}
 .dshm_iconSwitch{border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:12px;line-height:18px;min-width:48px;padding:3px 10px}
 .dshm_iconSwitch[aria-checked="true"]{background:var(--dsw-alias-state-business-primary);border-color:transparent;color:var(--dsw-alias-bg-layer-1)}
+.dshm_toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);z-index:2147483002;padding:8px 16px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-1);font-size:13px;line-height:20px;box-shadow:var(--dsw-elevation-prominent);pointer-events:none;white-space:nowrap}
+.dshm_menuItemWrap{position:relative}
+.dshm_menuSep{height:.5px;margin:3px 8px;background:var(--dsw-alias-border-l2)}
+.dshm_menuItem{display:flex;align-items:center;gap:6px;width:100%;min-height:var(--dsh-menu-row-height,34px);padding:6px 8px;border:none;border-radius:var(--dsw-radius-md);background:transparent;cursor:pointer;font-family:inherit;font-size:13px;line-height:20px;color:var(--dsw-alias-state-error-primary);text-align:left}
+.dshm_menuItem:hover,.dshm_menuItem:focus-visible{background:var(--dsw-alias-interactive-bg-hover-danger);outline:none}
+.dshm_menuIcon{display:inline-flex;flex:none;width:14px;height:14px;align-items:center;justify-content:center;color:var(--dsw-alias-state-error-primary)}
+.dshm_menuIcon svg{width:14px;height:14px}
+.dshm_menuLabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dshm_btnDanger{background:var(--dsw-alias-state-error-primary);border-color:transparent;color:var(--dsw-alias-bg-layer-1)}
+.dshm_btnDanger:hover:not(:disabled){background:var(--dsw-alias-state-error-primary);filter:brightness(.94)}
 `;
     if (typeof document !== 'undefined' && document.querySelector(`style[data-plugin-css="${STYLE_ID}"]`) === null) {
       const tag = document.createElement('style');
@@ -3087,6 +3097,114 @@ window.__ModuleLoader__.load({
       ctx.provide('mobileChatEmbed', service);
     }
 
+    /* ── 桌面端会话右键：永久删除会话 ────────────────────────────────────── */
+    let desktopToastTimer = 0;
+
+    function showDesktopToast(text) {
+      if (typeof document === 'undefined') return;
+      let node = document.getElementById('dshm-desktop-toast');
+      if (!node) {
+        node = document.createElement('div');
+        node.id = 'dshm-desktop-toast';
+        node.className = 'dshm_toast';
+        node.setAttribute('role', 'status');
+        document.body.appendChild(node);
+      }
+      node.textContent = text;
+      if (typeof window !== 'undefined' && typeof window.clearTimeout === 'function') {
+        window.clearTimeout(desktopToastTimer);
+        desktopToastTimer = window.setTimeout(() => { node.remove(); }, 2200);
+      }
+    }
+
+    function openDesktopDeleteDialog(sessionId) {
+      if (!sessionId || typeof document === 'undefined') return;
+      const doc = document;
+      const existing = doc.getElementById('dshm-delete-dialog');
+      if (existing) existing.remove();
+      const make = (tag, className, text) => {
+        const node = doc.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      };
+      const overlay = make('div', 'dshm_overlay');
+      overlay.id = 'dshm-delete-dialog';
+      overlay.setAttribute('role', 'presentation');
+      const dialog = make('div', 'dshm_dialog');
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.setAttribute('aria-label', '永久删除会话');
+      const title = make('h2', 'dshm_dialogTitle', '永久删除会话');
+      const lead = make('p', 'dshm_dialogLead', '将永久删除该会话及其子代理记录，删除后无法恢复。');
+      const error = make('p', 'dshm_error');
+      error.hidden = true;
+      const actions = make('div', 'dshm_dialogActions');
+      const cancel = make('button', 'dshm_btn', '取消');
+      cancel.type = 'button';
+      const confirm = make('button', 'dshm_btn dshm_btnDanger', '永久删除');
+      confirm.type = 'button';
+      actions.append(cancel, confirm);
+      dialog.append(title, lead, error, actions);
+      overlay.append(dialog);
+      doc.body.appendChild(overlay);
+
+      let busy = false;
+      const close = () => {
+        doc.removeEventListener('keydown', onKeydown);
+        overlay.remove();
+      };
+      const onKeydown = (event) => { if (event.key === 'Escape' && !busy) close(); };
+      cancel.addEventListener('click', () => { if (!busy) close(); });
+      overlay.addEventListener('mousedown', (event) => { if (event.target === overlay && !busy) close(); });
+      doc.addEventListener('keydown', onKeydown);
+      confirm.addEventListener('click', async () => {
+        if (busy) return;
+        busy = true;
+        cancel.disabled = true;
+        confirm.disabled = true;
+        confirm.textContent = '正在删除…';
+        error.hidden = true;
+        try {
+          await postJson('/session-delete', { sessionId, confirm: true });
+          close();
+          showDesktopToast('已永久删除');
+        } catch (cause) {
+          busy = false;
+          cancel.disabled = false;
+          confirm.disabled = false;
+          confirm.textContent = '永久删除';
+          const raw = cause && cause.message ? cause.message : '永久删除失败';
+          error.textContent = raw.replace(/^[A-Za-z][A-Za-z0-9._-]{1,79}: /, '');
+          error.hidden = false;
+        }
+      });
+      confirm.focus();
+    }
+
+    function DeleteSessionMenuItem({ sessionId, useMenuOpenState }) {
+      const [, setMenuOpen] = useMenuOpenState();
+      const icon = h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1, 'aria-hidden': 'true' },
+        h('path', { d: 'M1.28149 3.88831H14.7187', stroke: 'currentColor' }),
+        h('path', { d: 'M5.41602 3.88833V2.47962C5.41602 2.29282 5.52492 2.11366 5.71876 1.98157C5.9126 1.84948 6.17551 1.77527 6.44964 1.77527H9.55053C9.82466 1.77527 10.0876 1.84948 10.2814 1.98157C10.4753 2.11366 10.5842 2.29282 10.5842 2.47962V3.88833', stroke: 'currentColor' }),
+        h('path', { d: 'M2.57349 3.88831L3.19366 13.2943C3.21937 13.5502 3.33952 13.7872 3.53065 13.9593C3.72178 14.1313 3.97016 14.2259 4.22729 14.2246H11.7728C12.0299 14.2259 12.2783 14.1313 12.4694 13.9593C12.6605 13.7872 12.7807 13.5502 12.8064 13.2943L13.4266 3.88831', stroke: 'currentColor' }),
+        h('path', { d: 'M6.44946 6.98926V11.1238', stroke: 'currentColor' }),
+        h('path', { d: 'M9.55054 6.98926V11.1238', stroke: 'currentColor' }));
+      return h('div', { className: 'dshm_menuItemWrap' },
+        h('div', { className: 'dshm_menuSep', role: 'separator' }),
+        h('button', {
+          type: 'button',
+          role: 'menuitem',
+          className: 'dshm_menuItem',
+          onClick: () => {
+            setMenuOpen(false);
+            openDesktopDeleteDialog(sessionId || '');
+          },
+        },
+        h('span', { className: 'dshm_menuIcon', 'aria-hidden': 'true' }, icon),
+        h('span', { className: 'dshm_menuLabel' }, '永久删除会话')));
+    }
+
     return {
       // slots：注册设置项与侧边栏那颗图标，由 @deepseek-ai/dsh-client-ui-renderer 提供（它的
       // SlotRegistry 继承 dsh-client-ui-slots 的 SlotCore，再以 `super(ctx, "slots")` 暴露服务）。
@@ -3141,6 +3259,11 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: () => ({ t, tf }),
         }, RemoteWebEntry));
+        ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({
+          name: 'sidebar.workspaces.session.menu.item',
+          id: 'mobile-delete-session',
+          order: 650,
+        }, DeleteSessionMenuItem));
       },
     };
   },
