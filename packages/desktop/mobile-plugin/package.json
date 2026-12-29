@@ -1,6 +1,6 @@
 {
   "name": "dsh-mobile-plugin",
-  "version": "0.5.223-gaia.4",
+  "version": "0.5.223-gaia.5",
   "description": "GAIA fork of dsh-mobile-plugin: Mobile API (/api/mobile/v1) and relay client for the DeepSeek Harness desktop app",
   "license": "MIT",
   "engines": {

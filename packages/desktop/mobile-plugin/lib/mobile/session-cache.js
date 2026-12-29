@@ -243,6 +243,20 @@ function deletedSessionIdsOf(ctx) {
   return sessionCleanupStateOf(ctx).deleted;
 }
 
+/**
+ * 通知桌面客户端这些会话已移除。
+ *
+ * 桌面端会话清单是「连上宿主时的快照 + 事件增量」；删除只排队不马上删盘，宿主清单也
+ * 不会自己发 removed。靠这里补发宿主同款事件，侧栏才会把旧快照里的行撤掉。
+ */
+function emitSessionRemoved(ctx, sessionIds) {
+  if (!ctx || typeof ctx.emit !== 'function') return;
+  for (const sessionId of sessionIds) {
+    if (typeof sessionId !== 'string' || !sessionId) continue;
+    try { ctx.emit('api-session/removed', sessionId); } catch { /* 事件转发失败不影响已排队的删除 */ }
+  }
+}
+
 function sessionPreviewStateOf(ctx) {
   let state = sessionPreviewCache.get(ctx);
   if (!state) {
@@ -628,6 +642,7 @@ module.exports = {
   invalidateSessionList,
   rememberDeletedSessionIds,
   deletedSessionIdsOf,
+  emitSessionRemoved,
   sessionPersistenceRevisionStateOf,
   statsIsolationStateOf,
   dropSessionListCache,

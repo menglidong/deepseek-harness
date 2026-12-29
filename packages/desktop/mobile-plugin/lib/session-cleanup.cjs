@@ -58,7 +58,7 @@ const CANONICAL_LOG_FILENAME = /^session(?:\.v[1-9][0-9]*)?\.jsonl(?:\.zstd)?$/
 const HEADER_MAX_BYTES = 64 * 1024
 
 const { envelopeValue, unwrap } = require('./mobile/envelope.js')
-const { rememberDeletedSessionIds } = require('./mobile/session-cache.js')
+const { rememberDeletedSessionIds, emitSessionRemoved } = require('./mobile/session-cache.js')
 // 删之前那一刀统计补采：与手机那个「清理已归档」按钮共用同一份预算（见 mobile/stats-collect.cjs）。
 const { collectStats, DELETING_COLLECT_BUDGET_MS } = require('./mobile/stats-collect.cjs')
 // 收件目录的启动清理与这里共用同一个「宿主刚起来」的窗口，实现见 mobile/inbox-clean.js。
@@ -507,7 +507,10 @@ async function deleteQueuedArchivedSessions(log, ctx, limit = 0) {
   // 出队之后还得在本进程继续压住：宿主那份会话清单可能是清理之前建好的，行还在里面。
   // 没有这一步，手机上会冒出一条点进去什么都没有的归档行（修剪成功时它甚至会被当成
   // 未归档的普通行露出来）。
-  if (ctx && deleted.length > 0) rememberDeletedSessionIds(ctx, deleted)
+  if (ctx && deleted.length > 0) {
+    rememberDeletedSessionIds(ctx, deleted)
+    emitSessionRemoved(ctx, deleted)
+  }
   return { deleted, kept }
 }
 
@@ -718,6 +721,7 @@ async function cleanupSessions(ctx, args) {
   if (ids.length > 0) await assertSessionCleanupStillJsonl(ctx, ids)
   queueArchivedClearIds(queued)
   rememberDeletedSessionIds(ctx, queued)
+  emitSessionRemoved(ctx, queued)
   return { action: args.action, cwd, selected: ids.length, archived: 0, deleted: queued.length, failed: 0, sessionIds: queued }
 }
 

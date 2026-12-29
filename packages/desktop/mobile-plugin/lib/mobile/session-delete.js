@@ -11,7 +11,7 @@
 
 const { sendJson, readJsonBody } = require('../shared/http-util');
 const { withIdempotency, requestIdOf } = require('./idempotency.js');
-const { canonicalDeviceKey, deletedSessionIdsOf, rememberDeletedSessionIds } = require('./session-cache.js');
+const { canonicalDeviceKey, deletedSessionIdsOf, rememberDeletedSessionIds, emitSessionRemoved } = require('./session-cache.js');
 const { invalidateSessionList } = require('./sessions.js');
 const { collectStats, DELETING_COLLECT_BUDGET_MS } = require('./stats-collect.cjs');
 const { queueArchivedClearIds, sessionItemsOf, subagentDescendants } = require('../session-cleanup.cjs');
@@ -108,6 +108,10 @@ async function handleDeleteSession(ctx, req, res) {
   const outcome = await withIdempotency(ctx, canonicalDeviceKey(req), requestIdOf(req, body), async () => {
     return queueSessionDelete(ctx, sessionId);
   });
+  if (outcome.status === 200) {
+    const ids = outcome.body && Array.isArray(outcome.body.sessionIds) ? outcome.body.sessionIds : [];
+    emitSessionRemoved(ctx, [...new Set([sessionId, ...ids])]);
+  }
   sendJson(res, outcome.status, outcome.body);
 }
 
@@ -136,11 +140,8 @@ async function handleDesktopDeleteSession(ctx, req, res) {
   const outcome = await queueSessionDelete(ctx, sessionId, { archive: true });
   if (outcome.status === 200) {
     const ids = outcome.body && Array.isArray(outcome.body.sessionIds) ? outcome.body.sessionIds : [];
-    if (typeof ctx.emit === 'function') {
-      for (const id of ids) {
-        try { ctx.emit('api-session/removed', id); } catch { /* 事件转发失败不影响已排队删除 */ }
-      }
-    }
+    // 幂等重放会回空 sessionIds；待删目标本身也要发 removed，否则旧快照里的行永远撤不掉。
+    emitSessionRemoved(ctx, [...new Set([sessionId, ...ids])]);
   }
   sendJson(res, outcome.status, outcome.body);
 }

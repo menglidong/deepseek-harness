@@ -15,7 +15,7 @@
 
 const { sendJson, readJsonBody } = require('../shared/http-util');
 const { withIdempotency, requestIdOf } = require('./idempotency.js');
-const { canonicalDeviceKey, rememberDeletedSessionIds } = require('./session-cache.js');
+const { canonicalDeviceKey, rememberDeletedSessionIds, emitSessionRemoved } = require('./session-cache.js');
 const { invalidateSessionList } = require('./sessions.js');
 const { unwrap } = require('./envelope.js');
 const { collectStats, DELETING_COLLECT_BUDGET_MS } = require('./stats-collect.cjs');
@@ -83,6 +83,7 @@ async function handleClearArchived(ctx, req, res) {
     queueArchivedClearIds(queued);
     // 宿主那份快照可能还带着它们，先在本进程压住：手机列表与归档列表立刻看不到。
     rememberDeletedSessionIds(ctx, queued);
+    emitSessionRemoved(ctx, queued);
     // 不立刻失效的话，最长 10 秒还能点到已删的行。
     invalidateSessionList(ctx);
     return { status: 200, body: { ok: true, deleted: selected.length } };
