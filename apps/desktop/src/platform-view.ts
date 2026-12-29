@@ -53,9 +53,11 @@ export class DesktopPlatformView {
    * @param getLocale - current resolved Desktop language.
    * @param platform - operating system this shell runs on, reported to Platform.
    * @param blocked - Whether shell policy or an update prompt prevents opening a product view.
+   * @param allowInsecureHttp - Permit HTTP links from a Platform page owned by a signed HTTP tenant.
    */
   constructor(private readonly preload: string, private readonly getLocale: () => PlatformLocale,
-    private readonly platform: 'darwin' | 'win32' | 'linux', private readonly blocked: (owner: PlatformOwner) => boolean) {}
+    private readonly platform: 'darwin' | 'win32' | 'linux', private readonly blocked: (owner: PlatformOwner) => boolean,
+    private readonly allowInsecureHttp = false) {}
 
   /** @param next - private Host credentials; identity enrichment preserves an already open temporary document. */
   setSession(next: PlatformSession | null): void {
@@ -149,7 +151,8 @@ export class DesktopPlatformView {
     // External payment and documentation pages open without the embedded session or token.
     view.webContents.setWindowOpenHandler(({ url }) => {
       const destination = new URL(url)
-      if (destination.protocol === 'https:' && !destination.username && !destination.password) {
+      if ((destination.protocol === 'https:' || (this.allowInsecureHttp && destination.protocol === 'http:'))
+        && !destination.username && !destination.password) {
         void shell.openExternal(url).catch(() => {
           // An OS browser-launch failure leaves the embedded page available for retry.
         })

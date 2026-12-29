@@ -531,3 +531,20 @@ it.each([undefined, '', 7])('rejects malformed Platform account identity %s on p
   expect(changed.mock.calls).toEqual([[null]])
   await host.stop()
 })
+
+it('accepts an HTTP platform-session origin only when the signed tenant allows insecure HTTP', async () => {
+  const session = { origin: 'http://192.168.1.160:18120', userId: 'fixture-user', token: 'fixture-secret', embeddedPageDist: 'signed-http' }
+  const runtime = projectWithHost(HTTP_HOST.replace("process.send({ type: 'ready'",
+    `process.send({ type: 'platform-session', session: ${JSON.stringify(session)} }); process.send({ type: 'ready'`))
+  const changed = vi.fn()
+  const host = new DesktopHostProcess(process.execPath, runtime, runtime, { onPlatformSession: changed, allowInsecureHttp: true })
+  hosts.push(host)
+  await host.start()
+  expect(changed).toHaveBeenCalledWith(session)
+  await host.stop()
+
+  const rejected = new DesktopHostProcess(process.execPath, runtime, runtime, { onPlatformSession: vi.fn() })
+  hosts.push(rejected)
+  await expect(rejected.start()).rejects.toThrow('invalid IPC event')
+  await rejected.stop()
+})

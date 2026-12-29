@@ -38,12 +38,13 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 }
 
-function origin(value: unknown, local: boolean): string {
+function origin(value: unknown, allowLoopback: boolean, allowInsecureHttp: boolean): string {
   if (typeof value !== 'string') throw new Error('desktop policy: origin must be a URL')
   const url = new URL(value)
   if (url.username !== '' || url.password !== '' || url.pathname !== '/' || url.search !== '' || url.hash !== ''
-    || (url.protocol !== 'https:' && !(local && url.protocol === 'http:' && url.hostname === '127.0.0.1'))) {
-    throw new Error('desktop policy: expected an HTTPS origin without credentials, path, query, or fragment')
+    || (url.protocol !== 'https:' && !(url.protocol === 'http:'
+      && (allowInsecureHttp || (allowLoopback && url.hostname === '127.0.0.1'))))) {
+    throw new Error('desktop policy: expected an HTTPS origin, or an explicitly allowed HTTP origin, without credentials, path, query, or fragment')
   }
   return url.origin
 }
@@ -52,9 +53,11 @@ function origin(value: unknown, local: boolean): string {
  * Resolve deployment JSON without guessing a production service or download destination.
  * @param input - Parsed configuration with origin and allowedPageOrigins; absent configuration disables policy queries.
  * @param allowLoopback - Explicit unpackaged/test permission for an HTTP 127.0.0.1 policy origin only.
+ * @param allowInsecureHttp - Permit HTTP policy and page origins selected by a verified signed tenant profile.
  * @returns Validated polling options, or undefined when unconfigured.
  */
-export function resolveDesktopPolicyConfig(input: unknown, allowLoopback = false): DesktopPolicyConfig | undefined {
+export function resolveDesktopPolicyConfig(input: unknown, allowLoopback = false,
+  allowInsecureHttp = false): DesktopPolicyConfig | undefined {
   if (input === undefined) return undefined
   const value = record(input)
   if (value === undefined || !Array.isArray(value.allowedPageOrigins) || value.allowedPageOrigins.length === 0) {
@@ -86,9 +89,9 @@ export function resolveDesktopPolicyConfig(input: unknown, allowLoopback = false
     throw new Error('desktop policy: jitter must be in [0, 1] and maxBackoffMs must cover intervalMs')
   }
   return {
-    origin: origin(value.origin, authentication === 'anonymous' && allowLoopback),
-    allowedPageOrigins: value.allowedPageOrigins.map(item => origin(item, false)),
-    allowedAuthOrigins: authentication === 'feishu-test' ? (authOrigins as unknown[]).map(item => origin(item, false)) : [],
+    origin: origin(value.origin, authentication === 'anonymous' && allowLoopback, allowInsecureHttp),
+    allowedPageOrigins: value.allowedPageOrigins.map(item => origin(item, false, allowInsecureHttp)),
+    allowedAuthOrigins: authentication === 'feishu-test' ? (authOrigins as unknown[]).map(item => origin(item, false, allowInsecureHttp)) : [],
     intervalMs, timeoutMs: duration('timeoutMs', 15_000), maxBackoffMs, jitter, authentication,
   }
 }
@@ -96,14 +99,15 @@ export function resolveDesktopPolicyConfig(input: unknown, allowLoopback = false
 /**
  * Validate the fallback page immediately before browser or clipboard use.
  * @param value - Policy-provided page, never an updater feed or shell command.
- * @param allowedOrigins - Exact HTTPS origins from deployment configuration.
+ * @param allowedOrigins - Exact HTTP(S) origins from validated deployment configuration.
  * @returns Normalized allowed URL, or undefined for a missing/disallowed destination.
  */
 export function desktopPolicyPage(value: unknown, allowedOrigins: readonly string[]): string | undefined {
   if (typeof value !== 'string' || value.length > 2048) return undefined
   let url: URL
   try { url = new URL(value) } catch { return undefined }
-  return url.protocol === 'https:' && url.username === '' && url.password === '' && allowedOrigins.includes(url.origin)
+  return (url.protocol === 'https:' || url.protocol === 'http:') && url.username === '' && url.password === ''
+    && allowedOrigins.includes(url.origin)
     ? url.href : undefined
 }
 

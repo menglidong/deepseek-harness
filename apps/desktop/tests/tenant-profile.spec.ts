@@ -12,6 +12,7 @@ import {
   tenantFeedbackEnvironment,
   tenantIdentityEnvironment,
   tenantProductNameEnvironment,
+  tenantUsesInsecureHttp,
   tenantWorkbenchEnvironment,
   verifyTenantProfileBundle,
 } from '../src/tenant-profile.ts'
@@ -117,6 +118,7 @@ describe('desktop tenant profile', () => {
     expect(loaded).toBeDefined()
     expect(loaded?.manifest.projectKey).toBe('acme')
     expect(loaded?.manifest.runtime.origin).toBe('https://dsh.acme.com')
+    expect(tenantUsesInsecureHttp(loaded)).toBe(false)
     expect(loaded?.update).toEqual({
       enabled: true,
       feedUrl: 'https://dsh.acme.com/dsh-desk/feeds/win-x64/',
@@ -130,6 +132,54 @@ describe('desktop tenant profile', () => {
     expect(tenantProductNameEnvironment(loaded)).toEqual({ DSH_TENANT_PRODUCT_NAME: 'Acme 助手' })
     expect(tenantIdentityEnvironment(loaded)).toEqual({ DSH_TENANT_ID: '1001', DSH_TENANT_PROJECT_KEY: 'acme' })
   })
+
+  it('loads a signed profile with a plain HTTP intranet gateway and HTTP update feed', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const profileDir = tempDir('dsh-tenant-profile-')
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    const base = manifest()
+    const origin = 'http://192.168.1.160:18120'
+    const bundle = signedBundle(privateKey, {
+      ...base,
+      runtime: { ...(base.runtime as Record<string, unknown>), origin, baseURL: `${origin}/anthropic` },
+      distribution: { ...(base.distribution as Record<string, unknown>), feedOrigin: origin },
+    })
+    writeFileSync(join(profileDir, 'acme.json'), bundle.bundle)
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    const loaded = loadDesktopTenantProfile({
+      env: { DSH_TENANT_PROFILE: join(profileDir, 'acme.json') },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'win32',
+      arch: 'x64',
+    })
+    expect(loaded?.manifest.runtime).toMatchObject({ origin, baseURL: `${origin}/anthropic` })
+    expect(loaded?.update).toEqual({
+      enabled: true,
+      feedUrl: `${origin}/dsh-desk/feeds/win-x64/`,
+      channel: 'stable',
+      policyOrigin: origin,
+    })
+    expect(tenantUsesInsecureHttp(loaded)).toBe(true)
+    expect(tenantUsesInsecureHttp(undefined)).toBe(false)
+  })
+
+  it.each(['ftp://dsh.acme.com', 'http://user:pass@dsh.acme.com', 'http://dsh.acme.com/path'])(
+    'rejects a signed tenant origin that is not a pure HTTP(S) origin: %s',
+    (origin) => {
+      const { privateKey, publicBase64 } = keyPair()
+      const keys = new Map([['test-key', parseTenantPublicKeys(JSON.stringify({ 'test-key': publicBase64 })).get('test-key')!]])
+      const base = manifest()
+      const bundle = signedBundle(privateKey, {
+        ...base,
+        runtime: { ...(base.runtime as Record<string, unknown>), origin },
+      })
+      expect(() => verifyTenantProfileBundle(bundle.bundle, keys, BASE_VERSION)).toThrow(/HTTP\(S\) origin/u)
+    },
+  )
 
   it('exposes tenant feedback settings as host environment overrides', () => {
     const { privateKey, publicBase64 } = keyPair()

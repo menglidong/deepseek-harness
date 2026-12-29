@@ -90,3 +90,16 @@ it.each(['http://remote.example', 'https://notifications.example/path'])(
     await expect(fixture('https://platform.deepseek.com', { harnessOrigin })).rejects.toThrow('harnessOrigin')
   },
 )
+
+it('accepts non-loopback HTTP platform and notification origins only with explicit permission', async () => {
+  const origin = 'http://192.168.1.160:18120'
+  const account = await fixture(origin, {
+    platformOrigin: origin, harnessOrigin: origin, allowInsecureHttp: true,
+  })
+  expect(await account.getPlatformSession()).toMatchObject({ origin, token: 'fixture-token' })
+  expect(await account.getState()).toMatchObject({
+    status: 'credential-stored',
+    links: { usageUrl: `${origin}/usage`, topUpUrl: `${origin}/top_up` },
+  })
+  await expect(fixture(origin, { platformOrigin: origin, harnessOrigin: origin })).rejects.toThrow('platformOrigin')
+})

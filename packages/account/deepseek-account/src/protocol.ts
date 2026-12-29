@@ -17,19 +17,20 @@ export class AccountUnauthorizedError extends PlatformAuthError {
 }
 
 /**
- * Accept HTTPS platform endpoints, or explicitly configured loopback development HTTP.
+ * Accept HTTPS platform endpoints, or HTTP when explicitly enabled by the deployment.
  * @param value - configured origin.
- * @param allowLoopbackHttp - development-only opt-in.
+ * @param allowLoopbackHttp - development-only opt-in for loopback HTTP.
  * @param field - configuration field named in validation errors.
+ * @param allowInsecureHttp - allow HTTP on any host for private HTTP deployments.
  * @returns normalized origin.
  */
 export function platformOrigin(value: string, allowLoopbackHttp: boolean,
-  field: 'platformOrigin' | 'harnessOrigin'): string {
+  field: 'platformOrigin' | 'harnessOrigin', allowInsecureHttp = false): string {
   const url = new URL(value)
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
   if (url.username || url.password || url.pathname !== '/' || url.search || url.hash
-    || !(url.protocol === 'https:' || (allowLoopbackHttp && loopback && url.protocol === 'http:'))) {
-    throw new Error(`account: ${field} must be an HTTPS origin or explicitly enabled loopback HTTP origin`)
+    || !(url.protocol === 'https:' || (url.protocol === 'http:' && (allowInsecureHttp || (allowLoopbackHttp && loopback))))) {
+    throw new Error(`account: ${field} must be an HTTPS origin or explicitly enabled HTTP origin`)
   }
   return url.origin
 }

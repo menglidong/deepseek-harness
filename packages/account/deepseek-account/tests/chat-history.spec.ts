@@ -261,3 +261,17 @@ it('rejects a loopback HTTP link unless loopback HTTP is enabled', async () => {
   await expect(f.account.openChatHistoryExport(client).read(never)).rejects.toThrow('account: protocol')
   expect(request.mock.calls.map(([url]) => url)).toEqual(['https://harness.example.test/api/v0/chat_history/download'])
 })
+
+it('accepts a non-loopback HTTP download link with explicit HTTP permission', async () => {
+  const origin = 'https://account.example.test'
+  const f = await mount({
+    platformOrigin: origin, harnessOrigin: 'https://harness.example.test', allowInsecureHttp: true,
+  })
+  await f.grant('test-account-token', origin)
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    code: 0, msg: '', data: { biz_code: 0, biz_msg: '', biz_data: finished('http://files.example.test/export.zip') },
+  }))
+  expect(await f.account.openChatHistoryExport(client).read(never)).toEqual({
+    status: 'finished', downloadUrl: 'http://files.example.test/export.zip', exportedAt: 1_795_872_306_000,
+  })
+})

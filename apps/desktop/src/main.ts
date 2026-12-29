@@ -69,7 +69,7 @@ import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
-import { applyTenantDataDirEnvironment, loadDesktopTenantProfile, tenantFeedbackEnvironment, tenantIdentityEnvironment, tenantProductNameEnvironment, tenantWorkbenchEnvironment } from './tenant-profile.ts'
+import { applyTenantDataDirEnvironment, loadDesktopTenantProfile, tenantFeedbackEnvironment, tenantIdentityEnvironment, tenantProductNameEnvironment, tenantUsesInsecureHttp, tenantWorkbenchEnvironment } from './tenant-profile.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
@@ -434,6 +434,7 @@ async function main(): Promise<void> {
     platform: process.platform,
     arch: process.arch,
   })
+  const allowInsecureHttp = tenantUsesInsecureHttp(tenantProfile)
   applyTenantDataDirEnvironment(tenantProfile, process.env)
   desktopProductName = tenantProfile?.manifest.brand.productName.trim() || undefined
   const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
@@ -598,7 +599,7 @@ async function main(): Promise<void> {
   }
   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
-    owner => isMandatory() || updateOverlays.input(owner).blocked)
+    owner => isMandatory() || updateOverlays.input(owner).blocked, allowInsecureHttp)
   const backend = new DesktopBackendController((onFailure) => {
     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
       inspectPort: developmentHostInspectPort(development),
@@ -614,6 +615,7 @@ async function main(): Promise<void> {
       packageManager: resources,
       frameReceiverPath: resources.frameReceiverPath,
       tenantOverlayPath: tenantProfile?.overlayPath,
+      allowInsecureHttp,
       channels: [textures.channel],
       onFailure(error) {
         void textures.dispose().catch((closeError: unknown) => { console.error('Shared texture cleanup failed', closeError) })
@@ -637,7 +639,9 @@ async function main(): Promise<void> {
           .catch((error: unknown) => { console.error('desktop: legacy Host cookie cleanup failed', error) })
         if (ready.injections === undefined) throw new Error('Desktop Host did not provide boot injections')
         injections = ready.injections
-        welcomeBackend = connectDesktopWelcome(ready.url, cookie)
+        welcomeBackend = allowInsecureHttp
+          ? connectDesktopWelcome(ready.url, cookie, undefined, true)
+          : connectDesktopWelcome(ready.url, cookie)
         analyticsEnabled = await welcomeBackend.analyticsEnabled().catch(() => false)
         if (!reportedLaunch) { reportedLaunch = true; void track('desktop_app_launch', {}) }
         stopAccount?.()
@@ -1833,7 +1837,7 @@ async function main(): Promise<void> {
   } else {
     policyInput = developmentPolicy === undefined ? undefined : JSON.parse(developmentPolicy) as unknown
   }
-  const policyConfig = resolveDesktopPolicyConfig(policyInput, !app.isPackaged)
+  const policyConfig = resolveDesktopPolicyConfig(policyInput, !app.isPackaged, allowInsecureHttp)
   if (policyConfig !== undefined) {
     if (policyConfig.authentication === 'feishu-test') {
       policyAuth = new DesktopPolicyTestAuth(policyConfig.origin, policyConfig.allowedAuthOrigins, locale,

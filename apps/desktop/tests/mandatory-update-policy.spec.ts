@@ -221,6 +221,17 @@ describe('policy deployment and page validation', () => {
     expect(() => resolveDesktopPolicyConfig({ ...deployment, origin: 'http://example.com' }, true)).toThrow('HTTPS')
   })
 
+  it('allows HTTP policy and page origins only when a signed tenant explicitly enables them', () => {
+    const origin = 'http://192.168.1.160:18120'
+    const httpDeployment = { ...deployment, origin, allowedPageOrigins: [origin] }
+    expect(() => resolveDesktopPolicyConfig(httpDeployment)).toThrow('HTTPS')
+    const config = resolveDesktopPolicyConfig(httpDeployment, false, true)!
+    expect(config.origin).toBe(origin)
+    expect(config.allowedPageOrigins).toEqual([origin])
+    expect(desktopPolicyPage(`${origin}/dsh-desk/`, config.allowedPageOrigins)).toBe(`${origin}/dsh-desk/`)
+    expect(desktopPolicyPage('http://192.168.1.161:18120/dsh-desk/', config.allowedPageOrigins)).toBeUndefined()
+  })
+
   it.each(['https://user:pass@downloads.example.com/x', 'https://downloads.example.com.evil.test', 'file:///a.exe',
     'javascript:alert(1)', 'http://downloads.example.com', 'https://downloads.example.com:9443'])('rejects a disallowed page: %s', (url) => {
     expect(desktopPolicyPage(url, deployment.allowedPageOrigins)).toBeUndefined()

@@ -157,7 +157,7 @@ export type ChatHistoryExport =
   | { readonly status: 'queued' | 'running' | 'failed' }
   | {
     readonly status: 'finished'
-    /** Signed link to the export ZIP; fetching it needs no credential. HTTPS, or loopback HTTP under `allowLoopbackHttp`. */
+    /** Signed link to the export ZIP; fetching it needs no credential. HTTPS, or explicit HTTP under `allowInsecureHttp`. */
     readonly downloadUrl: string
     /** When the server finished the export, in Unix milliseconds. */
     readonly exportedAt: number

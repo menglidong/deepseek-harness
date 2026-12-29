@@ -135,7 +135,7 @@ function requiredBoolean(value: unknown, label: string): boolean {
   return value
 }
 
-function parseHttpsOrigin(raw: unknown, label: string): string {
+function parseWebOrigin(raw: unknown, label: string): string {
   const value = requiredString(raw, label)
   let parsed: URL
   try {
@@ -143,9 +143,9 @@ function parseHttpsOrigin(raw: unknown, label: string): string {
   } catch {
     throw new Error(`desktop tenant: ${label} must be an absolute URL`)
   }
-  if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== ''
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username !== '' || parsed.password !== ''
     || parsed.pathname !== '/' || parsed.search !== '' || parsed.hash !== '') {
-    throw new Error(`desktop tenant: ${label} must be an HTTPS origin without credentials, path, query, or fragment`)
+    throw new Error(`desktop tenant: ${label} must be an HTTP(S) origin without credentials, path, query, or fragment`)
   }
   return parsed.origin
 }
@@ -245,7 +245,7 @@ function parseBrand(value: unknown): DesktopTenantProfileManifest['brand'] {
 function parseRuntime(value: unknown): DesktopTenantProfileManifest['runtime'] {
   const runtime = record(value, 'runtime')
   onlyKeys(runtime, ['origin', 'baseURL', 'apiKeyRoute', 'apiKeyModels', 'customProvider', 'telemetry', 'webTools'], 'runtime')
-  const origin = parseHttpsOrigin(runtime.origin, 'runtime.origin')
+  const origin = parseWebOrigin(runtime.origin, 'runtime.origin')
   const baseURLText = requiredString(runtime.baseURL, 'runtime.baseURL')
   let baseURL: URL
   try {
@@ -255,7 +255,7 @@ function parseRuntime(value: unknown): DesktopTenantProfileManifest['runtime'] {
   }
   if (baseURL.origin !== origin || baseURL.pathname !== '/anthropic' || baseURL.search !== '' || baseURL.hash !== ''
     || baseURL.username !== '' || baseURL.password !== '') {
-    throw new Error('desktop tenant: runtime.baseURL must be an HTTPS /anthropic URL on the runtime origin')
+    throw new Error('desktop tenant: runtime.baseURL must be an HTTP(S) /anthropic URL on the runtime origin')
   }
   const apiKeyRoute = requiredBoolean(runtime.apiKeyRoute, 'runtime.apiKeyRoute')
   const customProvider = requiredBoolean(runtime.customProvider, 'runtime.customProvider')
@@ -301,7 +301,7 @@ function parseDistribution(value: unknown): DesktopTenantProfileManifest['distri
   }
   let feedOrigin: string | undefined
   if (distribution.feedOrigin !== undefined && distribution.feedOrigin !== '') {
-    feedOrigin = parseHttpsOrigin(distribution.feedOrigin, 'distribution.feedOrigin')
+    feedOrigin = parseWebOrigin(distribution.feedOrigin, 'distribution.feedOrigin')
   }
   if (distribution.policy !== undefined) {
     const policy = record(distribution.policy, 'distribution.policy')
@@ -751,6 +751,16 @@ export function applyTenantDataDirEnvironment(
   }
   assignIfUnset('DSH_HOME', dataDirs.dshHomeDirName)
   assignIfUnset('DSH_AGENTS_HOME', dataDirs.agentsHomeDirName)
+}
+
+/**
+ * Whether the verified tenant profile explicitly selects plain HTTP for its runtime origin.
+ * Only signed tenant profiles can widen Desktop's default HTTPS-only transport checks.
+ * @param profile - Verified tenant profile, or undefined outside the signed-tenant flow.
+ * @returns true when the signed runtime origin uses HTTP.
+ */
+export function tenantUsesInsecureHttp(profile: LoadedDesktopTenantProfile | undefined): boolean {
+  return profile !== undefined && new URL(profile.manifest.runtime.origin).protocol === 'http:'
 }
 
 /**

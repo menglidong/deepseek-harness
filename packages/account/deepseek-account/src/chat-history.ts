@@ -29,16 +29,18 @@ function reject(stage: string, detail: Record<string, unknown>): never {
 }
 
 /**
- * Accept a signed download link over HTTPS, or over loopback HTTP for the development Mock.
+ * Accept a signed download link over HTTPS, or over explicitly allowed HTTP.
  * @param value - link the server returned.
- * @param allowLoopbackHttp - development-only opt-in.
+ * @param allowLoopbackHttp - development-only opt-in for loopback HTTP.
+ * @param allowInsecureHttp - allow HTTP on any host for private HTTP deployments.
  * @returns whether the Host may fetch the link.
  */
-function fetchable(value: string, allowLoopbackHttp: boolean): boolean {
+function fetchable(value: string, allowLoopbackHttp: boolean, allowInsecureHttp: boolean): boolean {
   const url = new URL(value)
   if (url.username !== '' || url.password !== '') return false
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  return url.protocol === 'https:' || (allowLoopbackHttp && loopback && url.protocol === 'http:')
+  return url.protocol === 'https:'
+    || (url.protocol === 'http:' && (allowInsecureHttp || (allowLoopbackHttp && loopback)))
 }
 
 /**
@@ -62,10 +64,11 @@ export async function requestExport(origin: string, token: string,
  * @param signal - credential lifetime, caller cancellation, and request timeout.
  * @param headers - deployment and client identity headers.
  * @param allowLoopbackHttp - accept a loopback HTTP download link, for the development Mock.
+ * @param allowInsecureHttp - accept an HTTP download link on any host for private HTTP deployments.
  * @returns the task; HTTP failures, undocumented business codes, and malformed tasks reject.
  */
 export async function readExport(origin: string, token: string, signal: AbortSignal,
-  headers: Record<string, string>, allowLoopbackHttp: boolean): Promise<ChatHistoryExport> {
+  headers: Record<string, string>, allowLoopbackHttp: boolean, allowInsecureHttp = false): Promise<ChatHistoryExport> {
   const { bizCode, bizData } = await requestChatHistoryDownload(origin, token, signal, headers)
   if (bizCode !== 0) return DOWNLOAD_OUTCOMES.get(bizCode) ?? reject('download', { bizCode })
   const parsed = task.safeParse(bizData)
@@ -73,6 +76,6 @@ export async function readExport(origin: string, token: string, signal: AbortSig
     return reject('task', { issues: parsed.error.issues.map(issue => ({ path: issue.path, code: issue.code })) })
   }
   if (parsed.data.status !== 'FINISHED') return { status: UNFINISHED[parsed.data.status] }
-  if (!fetchable(parsed.data.history_download_url, allowLoopbackHttp)) return reject('download-url', {})
+  if (!fetchable(parsed.data.history_download_url, allowLoopbackHttp, allowInsecureHttp)) return reject('download-url', {})
   return { status: 'finished', downloadUrl: parsed.data.history_download_url, exportedAt: parsed.data.exported_at * 1000 }
 }

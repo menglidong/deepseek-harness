@@ -98,7 +98,7 @@ function isOwnedHostUrl(value: unknown): value is string {
   }
 }
 
-function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
+function isDesktopHostEvent(message: unknown, allowInsecureHttp = false): message is DesktopHostEvent {
   if (typeof message !== 'object' || message === null || !('type' in message)) return false
   const candidate = message as Record<string, unknown>
   switch (candidate.type) {
@@ -124,7 +124,8 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
       try {
         const url = new URL(session.origin)
         return url.origin === session.origin && !url.username && !url.password
-          && (url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
+          && (url.protocol === 'https:' || (url.protocol === 'http:'
+            && (allowInsecureHttp || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))))
       } catch { return false }
     }
     case 'fatal':
@@ -207,6 +208,8 @@ export interface DesktopHostProcessOptions {
   readonly frameReceiverPath?: string
   /** Absolute path of the verified tenant overlay passed to the Host as a CLI patch overlay. */
   readonly tenantOverlayPath?: string | undefined
+  /** Accept HTTP platform-session origins selected by a verified signed tenant profile. */
+  readonly allowInsecureHttp?: boolean | undefined
   /** Receives the first unexpected child failure, including after readiness. */
   readonly onFailure?: ((error: Error) => void) | undefined
   /** Private credential updates for embedded Platform views. */
@@ -261,7 +264,7 @@ export class DesktopHostProcess {
     const entry = join(this.runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'index.js')
     const {
       inspectPort, primaryRuntime, packageManager, frameReceiverPath, tenantOverlayPath,
-      environment = process.env, channels = [],
+      environment = process.env, channels = [], allowInsecureHttp = false,
     } = this.options
     const child = spawn(this.node, [
       '--expose-internals',
@@ -300,7 +303,7 @@ export class DesktopHostProcess {
         return
       }
       if (receivers.some(receive => receive(message))) return
-      if (!isDesktopHostEvent(message)) {
+      if (!isDesktopHostEvent(message, allowInsecureHttp)) {
         this.fail(new Error('dsh desktop host sent an invalid IPC event'))
         child.kill('SIGTERM')
         return

@@ -24,6 +24,19 @@ it('accepts a no-response login failure without discarding the account projectio
   expect(accountView(state)).toEqual(state)
 })
 
+it('accepts explicit HTTP browser destinations for signed HTTP tenants', () => {
+  const origin = 'http://192.168.1.160:18120'
+  const state = {
+    links: { usageUrl: `${origin}/usage`, topUpUrl: `${origin}/top_up` }, status: 'signed-out',
+    attempt: { id: 'test', phase: 'waiting-browser', authorizeUrl: `${origin}/dsh/authorize` },
+  }
+  expect(accountView(state, true)).toEqual(state)
+  expect(() => accountView(state)).toThrow()
+  for (const authorizeUrl of ['file:///tmp/example', 'javascript:alert(1)', 'http://user:pass@192.168.1.160:18120/dsh/authorize']) {
+    expect(() => accountView({ ...state, attempt: { ...state.attempt, authorizeUrl } }, true)).toThrow()
+  }
+})
+
 it('uses account Remote commands without returning additional wire fields', async () => {
   const requests: unknown[] = []
   const backend = desktopAccountBackend('http://127.0.0.1:1234', (request) => {

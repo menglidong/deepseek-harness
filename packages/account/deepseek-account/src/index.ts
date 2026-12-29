@@ -53,6 +53,8 @@ export interface Config {
   inferenceOrigin?: string
   /** Allow HTTP only on loopback for the development Mock. */
   allowLoopbackHttp?: boolean
+  /** Allow HTTP on any host for private HTTP deployments explicitly enabled by the signed tenant profile. */
+  allowInsecureHttp?: boolean
   /** Map authorization and completion pages to platformOrigin for private development proxies. */
   rewriteBrowserOrigin?: boolean
   /** Host-only headers for Platform and notification APIs; account authorization cannot be overridden. */
@@ -80,6 +82,7 @@ const Config = Schema.object({
   embeddedPageDist: Schema.string().default(''),
   inferenceOrigin: Schema.string().default('https://api.deepseek.com'),
   allowLoopbackHttp: Schema.boolean().default(false),
+  allowInsecureHttp: Schema.boolean().default(false),
   rewriteBrowserOrigin: Schema.boolean().default(false),
   requestHeaders: Schema.dict(Schema.string().role('secret')).default({}),
   accountRequestHeaders: Schema.dict(Schema.string().role('secret')).default({}),
@@ -115,6 +118,7 @@ export class DeepSeekAccount extends TypertRemoteService {
   private readonly inferenceOrigin: string
   private readonly rewriteBrowserOrigin: boolean
   private readonly allowLoopbackHttp: boolean
+  private readonly allowInsecureHttp: boolean
   private readonly platform: 'darwin' | 'win32' | 'linux' | null
   private readonly requestHeaders: Record<string, string>
   private readonly accountRequestHeaders: Record<string, string>
@@ -143,9 +147,10 @@ export class DeepSeekAccount extends TypertRemoteService {
     super(ctx, 'deepseekAccount', { namespace: 'account' })
     const resolved = Config(config)
     this.embeddedPageDist = resolved.embeddedPageDist
-    this.origin = platformOrigin(resolved.platformOrigin, resolved.allowLoopbackHttp, 'platformOrigin')
-    this.harnessOrigin = platformOrigin(resolved.harnessOrigin, resolved.allowLoopbackHttp, 'harnessOrigin')
+    this.origin = platformOrigin(resolved.platformOrigin, resolved.allowLoopbackHttp, 'platformOrigin', resolved.allowInsecureHttp)
+    this.harnessOrigin = platformOrigin(resolved.harnessOrigin, resolved.allowLoopbackHttp, 'harnessOrigin', resolved.allowInsecureHttp)
     this.allowLoopbackHttp = resolved.allowLoopbackHttp
+    this.allowInsecureHttp = resolved.allowInsecureHttp
     const inference = new URL(resolved.inferenceOrigin)
     if (!['http:', 'https:'].includes(inference.protocol) || inference.username || inference.password
       || inference.pathname !== '/' || inference.search || inference.hash) {
@@ -349,7 +354,7 @@ export class DeepSeekAccount extends TypertRemoteService {
     return {
       request: signal => this.chatHistory(lifetime, headers, signal, requestExport),
       read: signal => this.chatHistory(lifetime, headers, signal, (origin, token, requestSignal, requestHeaders) =>
-        readExport(origin, token, requestSignal, requestHeaders, this.allowLoopbackHttp)),
+        readExport(origin, token, requestSignal, requestHeaders, this.allowLoopbackHttp, this.allowInsecureHttp)),
     }
   }
 

@@ -45,13 +45,13 @@ afterEach(() => {
   state.views.length = 0; state.sessions.length = 0; state.loadFailure = undefined; state.loadBarrier = undefined
   vi.clearAllMocks(); vi.unstubAllEnvs()
 })
-function setup(platform: 'darwin' | 'win32' | 'linux' = 'darwin') {
+function setup(platform: 'darwin' | 'win32' | 'linux' = 'darwin', allowInsecureHttp = false) {
   let blocked = false
   const removeChildView = vi.fn()
   const owner = Object.assign(new EventEmitter(), {
     webContents: new EventEmitter(), contentView: { addChildView: vi.fn(), removeChildView }, isDestroyed: () => false,
   })
-  const manager = new DesktopPlatformView('/bundled/preload.cjs', () => 'en_US', platform, () => blocked)
+  const manager = new DesktopPlatformView('/bundled/preload.cjs', () => 'en_US', platform, () => blocked, allowInsecureHttp)
   manager.setSession({ origin: 'https://platform.deepseek.com', userId: 'fixture-user' as AccountUserId, token: 'fixture-secret' })
   return { manager, owner, removeChildView, block: () => { blocked = true } }
 }
@@ -185,6 +185,19 @@ it('opens HTTPS payment links in the system browser without an embedded child wi
   for (const url of ['file:///tmp/test', 'javascript:alert(1)', 'https://user:pass@payment.example/order']) {
     expect(handler({ url })).toEqual({ action: 'deny' })
   }
+  expect(state.openExternal).not.toHaveBeenCalled()
+  manager.close()
+})
+
+it('opens HTTP payment links for a signed HTTP tenant', async () => {
+  const { manager, owner } = setup('darwin', true)
+  await manager.open(owner, 'top-up', bounds)
+  const handler = view().webContents.setWindowOpenHandler.mock.calls[0]![0] as (details: { url: string }) => { action: string }
+  const url = 'http://192.168.1.160:18120/pay'
+  expect(handler({ url })).toEqual({ action: 'deny' })
+  expect(state.openExternal).toHaveBeenCalledWith(url)
+  vi.mocked(state.openExternal).mockClear()
+  expect(handler({ url: 'http://user:pass@192.168.1.160:18120/pay' })).toEqual({ action: 'deny' })
   expect(state.openExternal).not.toHaveBeenCalled()
   manager.close()
 })
