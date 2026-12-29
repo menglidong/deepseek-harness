@@ -1,5 +1,7 @@
 /** Direct Messages transport with one cancellable lifecycle per model request. */
 
+import { Buffer } from 'node:buffer'
+import { gzip } from 'node:zlib'
 import { attributionHeaders, LlmAdapter, LlmError } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, ImageAttachmentAccessResolver, PreparedAdapterCall, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { DeepSeekLlmApiJson } from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
@@ -24,9 +26,22 @@ interface ResponseInFlight {
   identity: ResponseIdentity
 }
 
+const REQUEST_GZIP_MIN_BYTES = 64 * 1024
+const REQUEST_ENCODING_HEADER = 'x-dsh-request-encoding'
+
+function gzipRequestPayload(payload: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    gzip(payload, (error, compressed) => {
+      if (error) reject(error)
+      else resolve(compressed)
+    })
+  })
+}
+
 /** DeepSeek provider using Messages content and native thinking replay. */
 export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapter {
   private readonly files: DeepSeekFileStore
+  private readonly requestGzipOrigins = new Set<string>()
   private readonly imageAccess: ImageAttachmentAccessResolver = (ref) => {
     const attachments = this.dependencies.resolveAttachments?.()
     return attachments === undefined ? undefined : this.dependencies.resolveImageAccess?.(attachments, ref)
@@ -159,20 +174,34 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
             ? [MESSAGES_TOOL_CHANGES_BETA]
             : [],
         ]
+        const payloadBytes = Buffer.byteLength(extensions.payload, 'utf8')
+        let requestBody: BodyInit = extensions.payload
+        const requestHeaders: Record<string, string> = {
+          ...attributionHeaders(),
+          'content-type': 'application/json', 'accept': 'text/event-stream',
+          'anthropic-version': '2023-06-01',
+          ...betas.length === 0 ? {} : { 'anthropic-beta': betas.join(',') },
+          'x-deepseek-harness-user-id': this.dependencies.resolveUserId(),
+          ...options.sessionId === undefined ? {} : { 'x-deepseek-harness-session-id': String(options.sessionId) },
+          ...this.dependencies.resolveHeaders?.(requestIdentity),
+          ...auth.headers,
+          ...requestIdentity.purpose === 'compaction' ? { 'x-deepseek-harness-compact': '1' } : {},
+        }
+        if (this.requestGzipOrigins.has(connection.baseURL) && payloadBytes >= REQUEST_GZIP_MIN_BYTES) {
+          const compressed = await gzipRequestPayload(extensions.payload)
+          if (compressed.length < payloadBytes) {
+            requestBody = new Uint8Array(compressed)
+            requestHeaders['content-encoding'] = 'gzip'
+          }
+        }
         const response = await fetch(messagesURL, {
-          method: 'POST', signal: live, body: extensions.payload, redirect: 'error',
-          headers: {
-            ...attributionHeaders(),
-            'content-type': 'application/json', 'accept': 'text/event-stream',
-            'anthropic-version': '2023-06-01',
-            ...betas.length === 0 ? {} : { 'anthropic-beta': betas.join(',') },
-            'x-deepseek-harness-user-id': this.dependencies.resolveUserId(),
-            ...options.sessionId === undefined ? {} : { 'x-deepseek-harness-session-id': String(options.sessionId) },
-            ...this.dependencies.resolveHeaders?.(requestIdentity),
-            ...auth.headers,
-            ...requestIdentity.purpose === 'compaction' ? { 'x-deepseek-harness-compact': '1' } : {},
-          },
+          method: 'POST', signal: live, body: requestBody, redirect: 'error',
+          headers: requestHeaders,
         })
+        const advertisedEncoding = response.headers.get(REQUEST_ENCODING_HEADER)
+        if (advertisedEncoding !== null && advertisedEncoding.toLowerCase().includes('gzip')) {
+          this.requestGzipOrigins.add(connection.baseURL)
+        }
         const identity = responseIdentity(response.headers)
         reading.identity = identity
         if (!response.ok) {
