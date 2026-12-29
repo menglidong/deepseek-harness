@@ -57,8 +57,8 @@ describe('the shipped dsh-doc skill', () => {
 
   it('exposes exactly the packaged skills', async (test) => {
     const ctx = await loadRoot(skills, test)
-    expect((await ctx.skills.list()).map(entry => entry.name)).toEqual(['dsh-doc', 'dsh-upgrade-plugin'])
-    for (const name of ['dsh-doc', 'dsh-upgrade-plugin']) {
+    expect((await ctx.skills.list()).map(entry => entry.name)).toEqual(['dsh-doc', 'dsh-upgrade-plugin', 'ego-browser'])
+    for (const name of ['dsh-doc', 'dsh-upgrade-plugin', 'ego-browser']) {
       const skill = await ctx.skills.get(name)
       expect(skill?.content, name).toBe(body(name).trim())
       expect(skill?.description, name).toMatch(/\S/u)
