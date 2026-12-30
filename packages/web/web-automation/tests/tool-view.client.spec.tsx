@@ -22,6 +22,7 @@ describe('WebAutomationToolView', () => {
       content: [{ type: 'text', text: 'Opened page: 个人主页' }],
       isError: false,
     }
+    type ViewProps = Parameters<typeof WebAutomationToolView>[0]
     const props = {
       sessionId: 's1',
       toolName: 'web_open',
@@ -29,8 +30,8 @@ describe('WebAutomationToolView', () => {
       phase: 'result',
       block,
       t: tStub,
-    }
-    const { container } = render(<WebAutomationToolView {...props as never} />)
+    } as unknown as ViewProps
+    const { container } = render(<WebAutomationToolView {...props} />)
     expect(screen.getByText('web_open')).toBeTruthy()
     expect(screen.getByText('965 毫秒')).toBeTruthy()
     const button = container.querySelector('button')!
@@ -45,7 +46,16 @@ describe('WebAutomationToolView', () => {
       argsRaw: JSON.stringify({ code: '() => document.title' }),
       args: { text: (k: string) => (k === 'code' ? '() => document.title' : undefined) },
     }
-    render(<WebAutomationToolView {...{ sessionId: 's1', toolName: 'web_evaluate', callId: 'c2', phase: 'start', block, t: tStub } as never} />)
+    type ViewProps = Parameters<typeof WebAutomationToolView>[0]
+    const props = {
+      sessionId: 's1',
+      toolName: 'web_evaluate',
+      callId: 'c2',
+      phase: 'start',
+      block,
+      t: tStub,
+    } as unknown as ViewProps
+    render(<WebAutomationToolView {...props} />)
     expect(screen.getByText('web_evaluate')).toBeTruthy()
     expect(screen.getByText('执行中…')).toBeTruthy()
   })
