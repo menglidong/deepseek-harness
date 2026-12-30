@@ -26,7 +26,9 @@ export declare function localizedProviderLabel(id: string, rawName: string | und
  * @param count - a non-negative token count.
  * @returns the compact display string.
  */
-export declare function formatTokens(count: number): string;
+export declare function isChineseLocale(lang?: string): boolean;
+export declare function formatTokensZh(count: number): string;
+export declare function formatTokens(count: number, lang?: string): string;
 /**
  * Cache hit rate as display text: cache reads over served input
  * (missed input + cache reads). `—` when nothing was served.

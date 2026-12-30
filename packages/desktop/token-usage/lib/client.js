@@ -4577,7 +4577,20 @@ window.__ModuleLoader__.load((() => {
 		* @param count - a non-negative token count.
 		* @returns the compact display string.
 		*/
-		function formatTokens(count) {
+		function isChineseLocale(lang) {
+			let tag = typeof lang === "string" ? lang : "";
+			if (tag === "" && typeof document !== "undefined" && typeof document.documentElement?.lang === "string") tag = document.documentElement.lang;
+			if (tag === "" && typeof navigator !== "undefined" && typeof navigator.language === "string") tag = navigator.language;
+			return tag.toLowerCase().startsWith("zh");
+		}
+		function formatTokensZh(count) {
+			if (!Number.isFinite(count) || count <= 0) return "0";
+			if (count < 1e4) return Math.round(count).toLocaleString("en-US");
+			if (count < 1e8) return Number((count / 1e4).toFixed(1)).toString() + "\u4e07";
+			return Number((count / 1e8).toFixed(2)).toString() + "\u4ebf";
+		}
+		function formatTokens(count, lang) {
+			if (isChineseLocale(lang)) return formatTokensZh(count);
 			if (count < 1e3) return String(count);
 			if (count < 1e6) return scale(count / 1e3) + "K";
 			if (count < 1e9) return scale(count / 1e6) + "M";
@@ -24084,7 +24097,8 @@ window.__ModuleLoader__.load((() => {
 			return fixed.includes(".") ? fixed.replace(/0+$/u, "").replace(/\.$/u, "") : fixed;
 		}
 		/** Hero-token formatting that keeps one meaningful decimal (`46.7M`). */
-		function tokenAmount(value) {
+		function tokenAmount(value, lang) {
+			if (isChineseLocale(lang)) return formatTokensZh(value);
 			if (!Number.isFinite(value) || value <= 0) return "0";
 			if (value >= 1e9) return `${trimZeroes(value / 1e9, 2)}B`;
 			if (value >= 1e6) return `${trimZeroes(value / 1e6, 1)}M`;
@@ -24152,12 +24166,12 @@ window.__ModuleLoader__.load((() => {
 		function renderHero(summary, theme, lang, label) {
 			const text = textOf(lang);
 			const days = Math.max(1, summary.days);
-			const head = text.sublineDays(summary.days, tokenAmount(summary.totalTokens / days));
+			const head = text.sublineDays(summary.days, tokenAmount(summary.totalTokens / days, lang));
 			const delta = summary.privacy.hideCost ? "" : deltaTspan(summary.previousCostDelta, theme, text.vsPreviousSpend);
 			return [
 				`<text x="${PAD}" y="156" font-family="${FONT_SANS}" font-size="30" font-weight="700" fill="${theme.text}">${escapeXml(`${label} ${text.cardTitle}`)}</text>`,
 				`<text x="${PAD}" y="186" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="${theme.textMuted}">${escapeXml(text.heroLabel)}</text>`,
-				`<text x="${PAD}" y="252" font-family="${FONT_SANS}" font-size="64" font-weight="700" fill="${theme.text}">${escapeXml(tokenAmount(summary.totalTokens))}</text>`,
+				`<text x="${PAD}" y="252" font-family="${FONT_SANS}" font-size="64" font-weight="700" fill="${theme.text}">${escapeXml(tokenAmount(summary.totalTokens, lang))}</text>`,
 				`<text x="${PAD}" y="282" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="${theme.textMuted}">${escapeXml(head)}${delta}</text>`,
 				divider(302, theme)
 			].join("");
@@ -24226,7 +24240,7 @@ window.__ModuleLoader__.load((() => {
 			const parts = [];
 			parts.push(`<text x="${PAD}" y="${labelY}" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="${theme.textSecondary}">${escapeXml(text.dailyTokens)}</text>`);
 			const peak = days.reduce((best, day) => day.tokens > (best?.tokens ?? 0) ? day : best, null);
-			if (peak !== null && peak.tokens > 0) parts.push(`<text x="${RIGHT}" y="${labelY}" text-anchor="end" font-family="${FONT_SANS}" font-size="11" fill="${theme.textMuted}">${escapeXml(`${text.peak} ${peak.day.slice(5).replace("-", ".")} · ${tokenAmount(peak.tokens)}`)}</text>`);
+			if (peak !== null && peak.tokens > 0) parts.push(`<text x="${RIGHT}" y="${labelY}" text-anchor="end" font-family="${FONT_SANS}" font-size="11" fill="${theme.textMuted}">${escapeXml(`${text.peak} ${peak.day.slice(5).replace("-", ".")} · ${tokenAmount(peak.tokens, lang)}`)}</text>`);
 			const count = Math.max(1, days.length);
 			const gap = count > 60 ? 0 : count > 30 ? 1 : 4;
 			const rawBarW = (INNER_W - gap * (count - 1)) / count;
@@ -24276,7 +24290,7 @@ window.__ModuleLoader__.load((() => {
 				const color = modelColor(section.rows, row.model);
 				const share = row.tokenShare;
 				const width = Math.max(4, Math.round(Math.min(1, Math.max(0, share)) * barTrackW));
-				const value = tokenAmount(row.tokens);
+				const value = tokenAmount(row.tokens, lang);
 				const valuePlain = `${value} · ${pct(share)}`;
 				const valueReservedW = Math.max(88, Math.ceil(displayUnitsOf(valuePlain) * 7.6) + 16);
 				const modelMaxW = Math.max(120, 418 - valueReservedW);
@@ -24286,7 +24300,7 @@ window.__ModuleLoader__.load((() => {
 				parts.push(`<rect x="${PAD}" y="${top}" width="20" height="20" rx="6" fill="${theme.surfaceAlt}" />`, `<text x="66" y="${top + 14}" text-anchor="middle" font-family="${FONT_MONO}" font-size="10.5" font-weight="600" fill="${theme.textMuted}">${index + 1}</text>`, `<g clip-path="url(#${clipId})"><text x="${MODEL_TEXT_X}" y="${top + textOffsetY}" font-family="${FONT_SANS}" font-size="13.5" font-weight="600" fill="${theme.text}">${escapeXml(truncateText(row.model, modelMaxUnits))}</text></g>`, `<text x="${RIGHT}" y="${top + textOffsetY}" text-anchor="end" font-family="${FONT_SANS}" font-size="12.5" fill="${theme.textMuted}"><tspan font-weight="600" fill="${theme.text}">${escapeXml(value)}</tspan> · ${pct(share)}</text>`, `<rect x="${MODEL_TEXT_X}" y="${top + barOffsetY}" width="${barTrackW}" height="5" rx="2.5" fill="${theme.surfaceAlt}" />`, `<rect x="${MODEL_TEXT_X}" y="${top + barOffsetY}" width="${width}" height="5" rx="2.5" fill="${color}" />`);
 			}
 			if (section.other.count > 0) {
-				const otherValue = `${tokenAmount(section.other.tokens)} · ${pct(section.other.share)}`;
+				const otherValue = `${tokenAmount(section.other.tokens, lang)} · ${pct(section.other.share)}`;
 				parts.push(`<text x="${PAD}" y="${summaryY}" font-family="${FONT_SANS}" font-size="11.5" fill="${theme.textMuted}">${escapeXml(text.otherModels(section.other.count))}</text>`, `<text x="${RIGHT}" y="${summaryY}" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" fill="${theme.textMuted}">${escapeXml(otherValue)}</text>`);
 			} else parts.push(`<text x="${PAD}" y="${summaryY}" font-family="${FONT_SANS}" font-size="11.5" fill="${theme.textMuted}">${escapeXml(text.modelsUsed(section.rows.length))}</text>`);
 			if (!compact) parts.push(divider(854, theme));
@@ -24300,7 +24314,7 @@ window.__ModuleLoader__.load((() => {
 			const clipId = "bill-share-top-project-clip";
 			defs.push(clipRectDef(clipId, textX, 824, maxNameW, 22));
 			const shareText = pct(topProject.share);
-			const metricText = summary.totalTokens > 0 ? `${tokenAmount(Math.round(summary.totalTokens * Math.min(1, Math.max(0, topProject.share))))} · ${shareText}` : shareText;
+			const metricText = summary.totalTokens > 0 ? `${tokenAmount(Math.round(summary.totalTokens * Math.min(1, Math.max(0, topProject.share))), lang)} · ${shareText}` : shareText;
 			return [
 				`<rect x="${PAD}" y="${TOP_PROJECT_BOX_Y}" width="${INNER_W}" height="${TOP_PROJECT_BOX_H}" rx="10" fill="${theme.surfaceAlt}" stroke="${theme.border}" stroke-width="1" />`,
 				`<text x="${textX}" y="819" font-family="${FONT_SANS}" font-size="11" font-weight="500" fill="${theme.textMuted}">${escapeXml(text.topProject)}</text>`,

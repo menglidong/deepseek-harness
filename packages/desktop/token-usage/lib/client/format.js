@@ -67,16 +67,38 @@ function scale(value) {
     const oneDecimal = value.toFixed(1);
     return oneDecimal.endsWith('.0') ? oneDecimal.slice(0, -2) : oneDecimal;
 }
+/** Whether an explicit locale tag or the current document/browser language is Chinese. */
+export function isChineseLocale(lang) {
+    let tag = typeof lang === 'string' ? lang : '';
+    if (tag === '' && typeof document !== 'undefined' && typeof document.documentElement?.lang === 'string')
+        tag = document.documentElement.lang;
+    if (tag === '' && typeof navigator !== 'undefined' && typeof navigator.language === 'string')
+        tag = navigator.language;
+    return tag.toLowerCase().startsWith('zh');
+}
+function maxDecimals(value, digits) {
+    return Number(value.toFixed(digits)).toString();
+}
+/** Chinese compact token count: grouped integer below 1万, `xx.x万` below 1亿 (at most 1 decimal), `xx.xx亿` above (at most 2 decimals). */
+export function formatTokensZh(count) {
+    if (!Number.isFinite(count) || count <= 0)
+        return '0';
+    if (count < 10_000)
+        return Math.round(count).toLocaleString('en-US');
+    if (count < 100_000_000)
+        return maxDecimals(count / 10_000, 1) + '万';
+    return maxDecimals(count / 100_000_000, 2) + '亿';
+}
 /**
- * Abbreviate a token count: raw below 1K, `xxK` below 1M, `xxM` below 10 亿
- * (1e9) — 1 亿 is `100M`, 2.5 亿 is `250M`, 9.5 亿 is `950M` — and `xxB`
- * only from 10 亿 up (B = 10 亿, no fractional-B tier): `1B`, `1.5B`, `3B`.
- * One decimal while the scaled value is below 10, integer otherwise —
- * `950K`, `1.5M`, `950M`, `3B`.
+ * Abbreviate a token count. Chinese locales use 万/亿 (`formatTokensZh`); other
+ * locales keep K/M/B: raw below 1K, `xxK` below 1M, `xxM` below 10 亿, and `xxB` above.
  * @param count - a non-negative token count.
+ * @param lang - optional explicit locale tag; defaults to document/html lang or navigator.language.
  * @returns the compact display string.
  */
-export function formatTokens(count) {
+export function formatTokens(count, lang) {
+    if (isChineseLocale(lang))
+        return formatTokensZh(count);
     if (count < 1_000)
         return String(count);
     if (count < 1_000_000)

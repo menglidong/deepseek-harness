@@ -16,7 +16,7 @@
  * @module token-usage/client/bill-share-svg
  */
 import { escapeXml, renderDshIconGroup, renderPill, truncateText, } from "./annual-share-svg.js";
-import { formatCost, formatHitRate } from "./format.js";
+import { formatCost, formatHitRate, formatTokensZh, isChineseLocale } from "./format.js";
 const CARD_W = 560;
 const CARD_H = 940;
 const PAPER_X = 24;
@@ -117,7 +117,9 @@ function trimZeroes(value, digits) {
     return fixed.includes('.') ? fixed.replace(/0+$/u, '').replace(/\.$/u, '') : fixed;
 }
 /** Hero-token formatting that keeps one meaningful decimal (`46.7M`). */
-function tokenAmount(value) {
+function tokenAmount(value, lang) {
+    if (isChineseLocale(lang))
+        return formatTokensZh(value);
     if (!Number.isFinite(value) || value <= 0)
         return '0';
     if (value >= 1_000_000_000)
@@ -198,14 +200,14 @@ function deltaTspan(delta, theme, label) {
 function renderHero(summary, theme, lang, label) {
     const text = textOf(lang);
     const days = Math.max(1, summary.days);
-    const head = text.sublineDays(summary.days, tokenAmount(summary.totalTokens / days));
+    const head = text.sublineDays(summary.days, tokenAmount(summary.totalTokens / days, lang));
     const delta = summary.privacy.hideCost
         ? ''
         : deltaTspan(summary.previousCostDelta, theme, text.vsPreviousSpend);
     return [
         `<text x="${PAD}" y="156" font-family="${FONT_SANS}" font-size="30" font-weight="700" fill="${theme.text}">${escapeXml(`${label} ${text.cardTitle}`)}</text>`,
         `<text x="${PAD}" y="186" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="${theme.textMuted}">${escapeXml(text.heroLabel)}</text>`,
-        `<text x="${PAD}" y="252" font-family="${FONT_SANS}" font-size="64" font-weight="700" fill="${theme.text}">${escapeXml(tokenAmount(summary.totalTokens))}</text>`,
+        `<text x="${PAD}" y="252" font-family="${FONT_SANS}" font-size="64" font-weight="700" fill="${theme.text}">${escapeXml(tokenAmount(summary.totalTokens, lang))}</text>`,
         `<text x="${PAD}" y="282" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="${theme.textMuted}">${escapeXml(head)}${delta}</text>`,
         divider(302, theme),
     ].join('');
@@ -259,7 +261,7 @@ function renderDaily(summary, theme, lang, compact) {
     parts.push(`<text x="${PAD}" y="${labelY}" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="${theme.textSecondary}">${escapeXml(text.dailyTokens)}</text>`);
     const peak = days.reduce((best, day) => (day.tokens > (best?.tokens ?? 0) ? day : best), null);
     if (peak !== null && peak.tokens > 0) {
-        parts.push(`<text x="${RIGHT}" y="${labelY}" text-anchor="end" font-family="${FONT_SANS}" font-size="11" fill="${theme.textMuted}">${escapeXml(`${text.peak} ${peak.day.slice(5).replace('-', '.')} · ${tokenAmount(peak.tokens)}`)}</text>`);
+        parts.push(`<text x="${RIGHT}" y="${labelY}" text-anchor="end" font-family="${FONT_SANS}" font-size="11" fill="${theme.textMuted}">${escapeXml(`${text.peak} ${peak.day.slice(5).replace('-', '.')} · ${tokenAmount(peak.tokens, lang)}`)}</text>`);
     }
     const count = Math.max(1, days.length);
     // A one-day range must not stretch into a full-width colour band; longer
@@ -315,7 +317,7 @@ function renderTopModels(summary, theme, lang, compact, defs) {
         const color = modelColor(section.rows, row.model);
         const share = row.tokenShare;
         const width = Math.max(4, Math.round(Math.min(1, Math.max(0, share)) * barTrackW));
-        const value = tokenAmount(row.tokens);
+        const value = tokenAmount(row.tokens, lang);
         const valuePlain = `${value} · ${pct(share)}`;
         const valueReservedW = Math.max(88, Math.ceil(displayUnitsOf(valuePlain) * 7.6) + 16);
         const modelMaxW = Math.max(120, RIGHT - MODEL_TEXT_X - valueReservedW);
@@ -325,7 +327,7 @@ function renderTopModels(summary, theme, lang, compact, defs) {
         parts.push(`<rect x="${PAD}" y="${top}" width="20" height="20" rx="6" fill="${theme.surfaceAlt}" />`, `<text x="${PAD + 10}" y="${top + 14}" text-anchor="middle" font-family="${FONT_MONO}" font-size="10.5" font-weight="600" fill="${theme.textMuted}">${index + 1}</text>`, `<g clip-path="url(#${clipId})"><text x="${MODEL_TEXT_X}" y="${top + textOffsetY}" font-family="${FONT_SANS}" font-size="13.5" font-weight="600" fill="${theme.text}">${escapeXml(truncateText(row.model, modelMaxUnits))}</text></g>`, `<text x="${RIGHT}" y="${top + textOffsetY}" text-anchor="end" font-family="${FONT_SANS}" font-size="12.5" fill="${theme.textMuted}"><tspan font-weight="600" fill="${theme.text}">${escapeXml(value)}</tspan> · ${pct(share)}</text>`, `<rect x="${MODEL_TEXT_X}" y="${top + barOffsetY}" width="${barTrackW}" height="5" rx="2.5" fill="${theme.surfaceAlt}" />`, `<rect x="${MODEL_TEXT_X}" y="${top + barOffsetY}" width="${width}" height="5" rx="2.5" fill="${color}" />`);
     }
     if (section.other.count > 0) {
-        const otherValue = `${tokenAmount(section.other.tokens)} · ${pct(section.other.share)}`;
+        const otherValue = `${tokenAmount(section.other.tokens, lang)} · ${pct(section.other.share)}`;
         parts.push(`<text x="${PAD}" y="${summaryY}" font-family="${FONT_SANS}" font-size="11.5" fill="${theme.textMuted}">${escapeXml(text.otherModels(section.other.count))}</text>`, `<text x="${RIGHT}" y="${summaryY}" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" fill="${theme.textMuted}">${escapeXml(otherValue)}</text>`);
     }
     else {
@@ -344,7 +346,7 @@ function renderTopProject(summary, topProject, theme, lang, defs) {
     defs.push(clipRectDef(clipId, textX, TOP_PROJECT_BOX_Y + 24, maxNameW, 22));
     const shareText = pct(topProject.share);
     const metricText = summary.totalTokens > 0
-        ? `${tokenAmount(Math.round(summary.totalTokens * Math.min(1, Math.max(0, topProject.share))))} · ${shareText}`
+        ? `${tokenAmount(Math.round(summary.totalTokens * Math.min(1, Math.max(0, topProject.share))), lang)} · ${shareText}`
         : shareText;
     return [
         `<rect x="${PAD}" y="${TOP_PROJECT_BOX_Y}" width="${INNER_W}" height="${TOP_PROJECT_BOX_H}" rx="10" fill="${theme.surfaceAlt}" stroke="${theme.border}" stroke-width="1" />`,
