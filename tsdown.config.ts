@@ -20,9 +20,9 @@ function isBuildFaceClient(value: unknown): boolean {
  */
 export default defineConfig(({ env }) => {
   const client = isBuildFaceClient(env?.DSH_BUILD_FACE)
-  // The vendored prebuilt desktop plugin ships its own JavaScript and has no TypeScript host entries.
+  // The vendored prebuilt desktop plugins ship their own JavaScript and have no TypeScript host entries.
   const packages = workspacePackageGlobs(globSync(['vendor/*/package.json', 'vendor/im/*/package.json', 'packages/*/*/package.json'], { cwd: import.meta.dirname }))
-    .filter(directory => directory !== 'packages/desktop/workbenches' && directory !== 'packages/desktop/mobile-plugin')
+    .filter(directory => directory !== 'packages/desktop/workbenches' && directory !== 'packages/desktop/mobile-plugin' && directory !== 'packages/desktop/token-usage')
   return {
     workspace: [...packages, 'apps/cli', ...client ? [] : ['apps/desktop-host']],
     entry: client ? '' : ['lib/types/{index,startup}.js'],
