@@ -1,23 +1,27 @@
 import type { SidebarBrandMarkOwnerProps } from '@deepseek-ai/dsh-client-ui-sidebar/client'
+import type { HeroBrandMarkOwnerProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import heroMarkUrl from './assets/gaia-hero-mark.png'
 import css from './Brand.module.css'
 
 const TENANT_PRODUCT_NAME_GLOBAL = '__DSH_TENANT_PRODUCT_NAME__'
 
-const GAIA_MARK_PATH = 'M 39.335 11.423 C 32.076 13.183, 23.504 17.741, 17.788 22.881 C 12.530 27.608, 4.746 37.908, 3.040 42.395 L 1.986 45.168 6.107 41.641 C 13.955 34.923, 25.557 31, 37.580 31 C 41.517 31, 50.310 32.163, 57.119 33.584 C 75.244 37.366, 82.565 35.662, 86.929 26.647 C 90.098 20.101, 89.812 19.524, 81.750 16.177 C 67.922 10.438, 51.149 8.558, 39.335 11.423 M 26 37.433 C 15.144 40.458, 5.679 47.737, 2.403 55.578 C -2.600 67.551, 5.128 81.953, 20.384 89.093 C 25.658 91.561, 39 94.525, 39 93.228 C 39 92.986, 37.927 91.944, 36.616 90.913 C 32.971 88.045, 28.352 80.160, 26.458 73.569 C 23.242 62.382, 26.506 49.831, 35.038 40.575 L 39.255 36 34.877 36.089 C 32.470 36.139, 28.475 36.743, 26 37.433 M 61.271 54.964 C 57.604 56.628, 53.016 61.782, 53.004 64.250 C 53.002 64.662, 54.470 65, 56.266 65 C 64.054 65, 71 71.967, 71 79.780 C 71 91.400, 59.055 98.406, 39.500 98.256 C 24.927 98.144, 11.503 92.892, 4.028 84.379 C 0.135 79.945, 0.192 81.613, 4.212 89.778 C 10.363 102.274, 22.803 113.005, 35.783 117.015 C 44.503 119.708, 58.468 119.717, 67.145 117.036 C 82.242 112.370, 94.106 100.680, 99.657 85 C 101.525 79.722, 101.962 76.400, 101.979 67.332 C 101.991 61.189, 101.727 55.452, 101.393 54.582 C 100.871 53.221, 98.322 53.003, 83.143 53.022 C 67.911 53.041, 64.922 53.306, 61.271 54.964'
+/** Owner decision: sidebar brand text stands alone without a leading mark icon. */
+export function GaiaBrandMark(_props: SidebarBrandMarkOwnerProps): null {
+  return null
+}
 
-export function GaiaBrandMark({ size }: SidebarBrandMarkOwnerProps) {
+/** Blank-home brand mark ahead of the hero headline, using the GAIA swirl artwork. */
+export function GaiaHeroBrandMark({ size }: HeroBrandMarkOwnerProps) {
   return (
-    <svg width={(size * 104) / 112} height={size} viewBox="0 0 104 112" fill="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="gaia-sidebar-mark" x1="0" y1="0" x2="102" y2="112" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#6BC9F8" />
-          <stop offset="0.35" stopColor="#18A0E6" />
-          <stop offset="0.7" stopColor="#007ECA" />
-          <stop offset="1" stopColor="#005BAC" />
-        </linearGradient>
-      </defs>
-      <path d={GAIA_MARK_PATH} transform="translate(-0.1 -8.5)" fill="url(#gaia-sidebar-mark)" fillRule="evenodd" />
-    </svg>
+    <img
+      src={heroMarkUrl}
+      width={size}
+      height={size}
+      style={{ width: `${size}px`, height: `${size}px`, objectFit: 'contain', display: 'block' }}
+      alt=""
+      aria-hidden="true"
+      data-gaia-hero-mark=""
+    />
   )
 }
 

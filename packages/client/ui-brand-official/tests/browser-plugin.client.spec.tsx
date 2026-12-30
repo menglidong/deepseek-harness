@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { apply, inject } from '../src/client/index.ts'
-import { GaiaBrandMark, GaiaBrandName } from '../src/client/Brand.tsx'
+import { GaiaBrandMark, GaiaBrandName, GaiaHeroBrandMark } from '../src/client/Brand.tsx'
 import { apply as hostApply } from '../src/index.ts'
 
 afterEach(() => {
@@ -18,6 +18,7 @@ const HOLES = [
   'sidebar.brand.mark',
   'sidebar.brand.name',
   'conversation.hero.frame',
+  'conversation.hero.brand.mark',
 ] as const
 
 const HERO_HOLE = 'conversation.hero.brand.mark'
@@ -81,14 +82,14 @@ describe('GAIA browser-brand plugin', () => {
     for (const hole of HOLES) expect(after.slots.entries(hole)).toHaveLength(1)
   })
 
-  it('leaves the conversation hero on its declaring fallback even in official builds', async () => {
+  it('occupies the conversation hero brand mark with the GAIA icon in official builds', async () => {
     vi.stubEnv('DSH_CLIENT_BUILD_PROFILE', 'official')
     const subject = await bench()
     await subject.ctx.plugin({ inject: [...inject], apply }).await()
-    expect(subject.slots.entries(HERO_HOLE)).toHaveLength(0)
+    expect(subject.slots.entries(HERO_HOLE)).toHaveLength(1)
   })
 
-  it('registers the whale as a self-contained frame layer without replacing the hero mark', async () => {
+  it('registers the whale as a self-contained frame layer and replaces the hero mark', async () => {
     vi.stubEnv('DSH_CLIENT_BUILD_PROFILE', 'official')
     const subject = await bench()
     const fiber = subject.ctx.plugin({ inject: [...inject], apply })
@@ -97,13 +98,13 @@ describe('GAIA browser-brand plugin', () => {
       const [entry] = subject.slots.entries('conversation.hero.frame')
       expect(entry?.options.id).toBe('pixel-whale')
       expect(entry?.inject).toBeUndefined()
-      expect(subject.slots.entries(HERO_HOLE)).toHaveLength(0)
+      expect(subject.slots.entries(HERO_HOLE)).toHaveLength(1)
     } finally {
       await fiber.dispose()
     }
   })
 
-  it('renders the GAIA name and mark at the requested size', () => {
+  it('renders the GAIA name without a sidebar mark and renders the hero mark at the requested size', () => {
     const name = render(<GaiaBrandName />)
     expect(name.container.querySelector('svg')?.getAttribute('viewBox')).toBe('151 7 91 25')
     name.unmount()
@@ -115,8 +116,15 @@ describe('GAIA browser-brand plugin', () => {
     tenantName.unmount()
 
     const mark = render(<GaiaBrandMark size={34} />)
-    expect(mark.container.querySelector('svg')?.getAttribute('height')).toBe('34')
-    mark.rerender(<GaiaBrandMark size={24} />)
-    expect(mark.container.querySelector('svg')?.getAttribute('height')).toBe('24')
+    expect(mark.container.firstChild).toBeNull()
+    mark.unmount()
+
+    const heroMark = render(<GaiaHeroBrandMark size={34} />)
+    const img = heroMark.container.querySelector('img')
+    expect(img?.getAttribute('height')).toBe('34')
+    expect(img?.getAttribute('width')).toBe('34')
+    expect(img?.getAttribute('src')).toBeTruthy()
+    heroMark.rerender(<GaiaHeroBrandMark size={24} />)
+    expect(heroMark.container.querySelector('img')?.getAttribute('height')).toBe('24')
   })
 })

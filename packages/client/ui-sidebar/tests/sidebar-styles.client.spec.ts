@@ -241,4 +241,8 @@ describe('SidebarRoot.module.css', () => {
     expect(collapsed?.get('right')).toBe('5px')
     expect(collapsed?.get('top')).toBe('5px')
   })
+  it('collapses an empty sidebar brand mark wrapper so flex gap adds no leading space', () => {
+    const rule = declarations('.brandMark:has(> [data-slot="sidebar.brand.mark"]:empty)')
+    expect(rule?.get('display')).toBe('none')
+  })
 })

@@ -315,6 +315,11 @@
   justify-content: center;
 }
 
+/* Slot wraps output in a display:contents div; hide the box when the occupant rendered nothing. */
+.brandMark:has(> [data-slot="sidebar.brand.mark"]:empty) {
+  display: none;
+}
+
 .brandName {
   display: inline-flex;
   align-items: center;
