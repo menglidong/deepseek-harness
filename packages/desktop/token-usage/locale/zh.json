@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Token 用量",
+    "description": "记录每次 LLM 请求的 token、速度与费用，提供多维大屏、峰谷计费、单会话请求池、消费预算、主动提醒与 19 家配额查询。主组件不读取 API 密钥，配额查询位于独立子组件可单独关闭。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

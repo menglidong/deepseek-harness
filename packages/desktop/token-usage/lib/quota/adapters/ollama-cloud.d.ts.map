@@ -1,0 +1,1 @@
+{"version":3,"file":"ollama-cloud.d.ts","sourceRoot":"","sources":["../../../src/quota/adapters/ollama-cloud.ts"],"names":[],"mappings":"AAAA;;;;;;;;;;;;;;;;;;;;;;;;;;;GA2BG;AAKH,OAAO,KAAK,EAAE,YAAY,EAAoB,MAAM,aAAa,CAAA;AAKjE,0EAA0E;AAC1E,wBAAgB,gBAAgB,CAAC,OAAO,EAAE,MAAM,GAAG,SAAS,GAAG,OAAO,CAGrE;AAmCD,4FAA4F;AAC5F,eAAO,MAAM,kBAAkB,EAAE,YAiDhC,CAAA"}

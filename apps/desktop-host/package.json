@@ -34,6 +34,7 @@
     "@deepseek-ai/dsh-shared-texture": "workspace:*",
     "@deepseek-ai/dsh-remote-config": "workspace:*",
     "@deepseek-ai/dsh-credentials-local": "workspace:*",
+    "@laoyuehanni/dsh-token-usage": "workspace:*",
     "dsh-desktop-workbenches": "workspace:*",
     "dsh-mobile-plugin": "workspace:*"
   },

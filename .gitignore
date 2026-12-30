@@ -9,6 +9,8 @@ lib/
 # Vendored mobile plugin: published tarball contents with prebuilt runtime lib/.
 !/packages/desktop/mobile-plugin/lib/
 !/packages/desktop/mobile-plugin/dsh-mobile-credentials/lib/
+# Vendored token-usage plugin: published npm tarball runtime lib/.
+!/packages/desktop/token-usage/lib/
 *.tsbuildinfo
 pnpm-debug.log
 .pnpm-store/

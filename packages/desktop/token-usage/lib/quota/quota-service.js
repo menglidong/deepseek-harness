@@ -1,0 +1,532 @@
+/**
+ * Quota orchestration service (node half): resolve the current provider,
+ * route it through the adapter registry, resolve credentials, and serve
+ * normalized {@link QuotaPayload}s with a per-provider TTL cache and
+ * in-flight dedupe so N open sessions polling never hammer a provider's
+ * quota endpoint.
+ *
+ * Cache policy: ok results cache per provider for `cacheTtlMs` (default
+ * 45s — under the client's poll cadence, so a poll usually hits memory).
+ * Error results do not cache, so the panel's retry / open-to-refresh
+ * actually re-queries; in-flight callers still collapse into one outbound
+ * request. `no-provider` / `unsupported` resolutions are pure settings
+ * reads and never cache. A provider CHANGE invalidates by key (cache is
+ * keyed by route), so switching providers serves fresh at once.
+ *
+ * @module token-usage/quota/quota-service
+ */
+import { normalizeProviderName } from "../provider-label.js";
+import { invalidateCustomQuotaTokenCache, resolveCustomQuotaTemplate, } from "./custom-templates.js";
+import { resolveQuotaAdapter } from "./registry.js";
+import { magpieAdapter, MagpieDetector, magpieQuotaUrl } from "./adapters/magpie.js";
+import { QuotaQueryError } from "./types.js";
+import { withCatalogBaseUrl } from "./credentials.js";
+/** Default cache lifetime of one provider's ok result. */
+const DEFAULT_CACHE_TTL_MS = 45_000;
+/** Per-query deadline: quota endpoints are small; anything slower is dead. */
+const QUERY_TIMEOUT_MS = 10_000;
+/** The gateway probe's own deadline — a hello that takes longer than this
+ * is a dead route, not a magpie. */
+const PROBE_TIMEOUT_MS = 5_000;
+/** Map any thrown adapter failure onto the wire's error vocabulary. */
+function toQuotaFailure(provider, providerName, adapter, error, intervalSec, now) {
+    let normalized;
+    if (error instanceof QuotaQueryError) {
+        const reason = error.reason ?? (error.kind === 'parse' ? 'unexpected-shape' : undefined);
+        normalized = {
+            kind: error.kind,
+            message: error.message,
+            ...(reason !== undefined ? { reason } : {}),
+            ...(error.httpStatus !== undefined ? { httpStatus: error.httpStatus } : {}),
+            ...(error.providerCode !== undefined ? { providerCode: error.providerCode } : {}),
+            ...(error.credentialEnv !== undefined ? { credentialEnv: error.credentialEnv } : {}),
+        };
+    }
+    else {
+        normalized = {
+            kind: 'parse',
+            message: error instanceof Error ? error.message : String(error),
+            reason: 'internal',
+        };
+    }
+    return {
+        status: 'error',
+        provider,
+        ...(providerName !== undefined ? { providerName } : {}),
+        adapterId: adapter.id,
+        fetchedAt: now,
+        intervalSec,
+        error: normalized,
+    };
+}
+/**
+ * The display name for a resolved adapter: the route's own name when the
+ * route key is one of the adapter's catalog routes; a host-matched custom
+ * route keeps its user-chosen alias but qualified by the adapter's family
+ * label — the quota belongs to the family, and an alias like "OpenAI"
+ * must not claim OpenCode Go windows as its own.
+ */
+function displayNameOf(provider, credentials, adapter) {
+    const name = normalizeProviderName(provider, credentials.displayName);
+    if (provider === 'deepseek-official' && name !== credentials.displayName)
+        return name;
+    if (adapter.routes === undefined || adapter.routes.includes(provider))
+        return name;
+    return `${name ?? provider} · ${adapter.label}`;
+}
+/** Whether a quota failure represents an unconfigured/unauthenticated route
+ * that the global overview hides completely. */
+function isSetupFailure(item) {
+    return item.error.kind === 'no-credential'
+        || item.error.kind === 'signed-out'
+        || item.error.reason === 'missing-credential'
+        || item.error.reason === 'signed-out';
+}
+/** Whether a base URL points to a loopback host (safe to probe for a local gateway). */
+function isLoopbackBaseUrl(baseUrl) {
+    try {
+        const host = new URL(baseUrl).hostname.toLowerCase();
+        return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+    }
+    catch {
+        return false;
+    }
+}
+/** Whether a route key explicitly names a Magpie gateway (case-insensitive). */
+function isMagpieRouteKey(provider) {
+    return provider.toLowerCase().includes('magpie');
+}
+/** Whether an unmatched route may be probed as a Magpie gateway: only loopback
+ * base URLs or routes explicitly named for Magpie. Unknown public hosts fail
+ * fast as `unsupported` instead of receiving blind hello probes. */
+function shouldProbeMagpie(provider, baseUrl) {
+    return isLoopbackBaseUrl(baseUrl) || isMagpieRouteKey(provider);
+}
+/** Extract normalized host (origin) for deduplicating routes hitting the same upstream. */
+function normalizedEndpointKey(adapter, baseUrl) {
+    if (adapter.id === magpieAdapter.id)
+        return magpieQuotaUrl(baseUrl);
+    if (baseUrl === undefined || baseUrl === '')
+        return '';
+    try {
+        return new URL(baseUrl).host.toLowerCase();
+    }
+    catch {
+        return baseUrl.toLowerCase();
+    }
+}
+/** Build a lightweight QuotaAdapter wrapping one resolved custom template + secrets. */
+function buildCustomTemplateAdapter(provider, template, params, secrets) {
+    return {
+        id: template.adapterId,
+        label: template.label,
+        routes: [provider],
+        usesApiKey: false,
+        ...(template.queryTimeoutMs !== undefined ? { queryTimeoutMs: template.queryTimeoutMs } : {}),
+        matches: () => true,
+        query: ctx => template.query({
+            provider,
+            params,
+            secrets,
+            ...(ctx.signal !== undefined ? { signal: ctx.signal } : {}),
+            fetchFn: ctx.fetchFn,
+        }),
+    };
+}
+function hasAllRequiredSecrets(template, secrets) {
+    return template.secretFields.every((field) => {
+        if (field.required === false)
+            return true;
+        const val = secrets[field.key];
+        return typeof val === 'string' && val.trim() !== '';
+    });
+}
+function customDedupeKey(template, params, secrets) {
+    const paramPart = template.paramFields
+        .map(field => `${field.key}=${params[field.key] ?? field.defaultValue ?? ''}`)
+        .join('&');
+    const secretPart = template.secretFields
+        .map(field => secrets[field.key] ?? '')
+        .join('\u0001');
+    return `custom:${template.id}\u0000${paramPart}\u0000${secretPart}`;
+}
+/** Stable alphabetical ordering for overview cards by display label, then route key. */
+function compareOverviewItems(left, right) {
+    const leftLabel = left.providerName ?? left.provider;
+    const rightLabel = right.providerName ?? right.provider;
+    return leftLabel.localeCompare(rightLabel) || left.provider.localeCompare(right.provider);
+}
+/** The quota orchestration service. */
+export class QuotaService {
+    #deps;
+    #cache = new Map();
+    #inflight = new Map();
+    #magpieDetector;
+    constructor(deps) {
+        this.#deps = deps;
+        this.#magpieDetector = deps.magpieDetector ?? new MagpieDetector(deps.now ?? Date.now);
+    }
+    /** The poll cadence every payload carries. */
+    get intervalSec() {
+        return this.#deps.intervalSec ?? 60;
+    }
+    /** Clear cached quota snapshots (called when custom rules or credentials change). */
+    clearCache() {
+        this.#cache.clear();
+        invalidateCustomQuotaTokenCache();
+    }
+    /** Peek the newest cached reset-card summary for one adapter id (zero network). */
+    peekResetCardsByAdapter(adapterId) {
+        let newestAt = -1;
+        let result;
+        for (const entry of this.#cache.values()) {
+            if (entry.payload.adapterId !== adapterId)
+                continue;
+            if (entry.at > newestAt) {
+                newestAt = entry.at;
+                result = entry.payload.resetCards;
+            }
+        }
+        return result;
+    }
+    /**
+     * The payload for one asking session: hidden variants short-circuit
+     * without any network; a supported provider serves its cached window
+     * set or queries it (deduped per provider while in flight).
+     * @param sessionId - the asking conversation session ('' / undefined
+     * when the caller has no session context).
+     * @param providerHint - the provider the session's model chip currently
+     * selects (the host-reported NEXT selection), when the browser could read
+     * one. It wins over the request tracker: the chip is the user's live
+     * intent.
+     * @param modelHint - that chip selection's model, paired with the live
+     * provider. Without a provider hint, only the tracker's model is trusted.
+     */
+    async snapshot(sessionId, providerHint, modelHint) {
+        const sighting = this.#deps.resolveSighting(sessionId);
+        const hintLive = providerHint !== undefined && providerHint !== '';
+        const provider = hintLive ? providerHint : sighting?.provider;
+        if (provider === undefined) {
+            return { status: 'no-provider', intervalSec: this.intervalSec };
+        }
+        const model = hintLive && modelHint !== undefined && modelHint !== ''
+            ? modelHint
+            : sighting !== undefined && sighting.provider === provider ? sighting.model : undefined;
+        // Custom per-provider quota rules take precedence over built-in discovery.
+        // When explicitly disabled, short-circuit immediately WITHOUT reading any
+        // credentials or issuing any outbound request.
+        const customRule = this.#deps.resolveCustomRule?.(provider);
+        if (customRule !== undefined) {
+            if (!customRule.enabled) {
+                return {
+                    status: 'unsupported',
+                    provider,
+                    intervalSec: this.intervalSec,
+                };
+            }
+            const template = resolveCustomQuotaTemplate(customRule.template);
+            if (template !== undefined) {
+                const credentials = withCatalogBaseUrl(provider, await this.#deps.resolveCredentials(provider));
+                const stored = await this.#deps.readCustomSecrets?.(provider);
+                const secrets = stored !== undefined && (stored.template === '' || stored.template === template.id)
+                    ? stored.secrets
+                    : {};
+                const adapter = buildCustomTemplateAdapter(provider, template, customRule.params ?? {}, secrets);
+                const providerName = displayNameOf(provider, credentials, adapter);
+                if (!hasAllRequiredSecrets(template, secrets)) {
+                    return {
+                        status: 'error',
+                        provider,
+                        ...(providerName !== undefined ? { providerName } : {}),
+                        adapterId: adapter.id,
+                        fetchedAt: this.#now(),
+                        intervalSec: this.intervalSec,
+                        error: {
+                            kind: 'no-credential',
+                            message: provider,
+                            reason: 'missing-credential',
+                        },
+                    };
+                }
+                return this.#queryCached(provider, model, providerName, credentials, adapter, false);
+            }
+        }
+        const credentials = withCatalogBaseUrl(provider, await this.#deps.resolveCredentials(provider));
+        let adapter = resolveQuotaAdapter({
+            provider,
+            ...(credentials.baseUrl !== undefined ? { baseUrl: credentials.baseUrl } : {}),
+        });
+        if (adapter === undefined
+            && credentials.baseUrl !== undefined
+            && shouldProbeMagpie(provider, credentials.baseUrl)) {
+            // Only probe routes pointing at a loopback gateway or explicitly named
+            // for magpie; never probe unknown public cloud hosts. Credentials are
+            // withheld from the hello probe and only attached once magpie is matched.
+            const hit = await this.#magpieDetector.detect({
+                baseUrl: credentials.baseUrl,
+                fetchFn: this.#deps.fetchFn ?? globalThis.fetch,
+                signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+            });
+            if (hit)
+                adapter = magpieAdapter;
+        }
+        if (adapter === undefined) {
+            return {
+                status: 'unsupported',
+                provider,
+                ...(credentials.displayName !== undefined ? { providerName: credentials.displayName } : {}),
+                intervalSec: this.intervalSec,
+            };
+        }
+        const providerName = displayNameOf(provider, credentials, adapter);
+        if (adapter.usesApiKey !== false && credentials.apiKey === undefined) {
+            return {
+                status: 'error',
+                provider,
+                ...(providerName !== undefined ? { providerName } : {}),
+                adapterId: adapter.id,
+                fetchedAt: this.#now(),
+                intervalSec: this.intervalSec,
+                error: {
+                    kind: 'no-credential',
+                    message: credentials.apiKeyEnv ?? provider,
+                    reason: 'missing-credential',
+                    ...(credentials.apiKeyEnv !== undefined && credentials.apiKeyEnv !== ''
+                        ? { credentialEnv: credentials.apiKeyEnv }
+                        : {}),
+                },
+            };
+        }
+        return this.#queryCached(provider, model, providerName, credentials, adapter, false);
+    }
+    /**
+     * Aggregated overview across every configured, adapter-backed provider route.
+     * Unconfigured (`no-credential` / `signed-out`) and unsupported routes are
+     * omitted completely; real runtime failures stay as error cards so the user
+     * can inspect and retry them.
+     */
+    async snapshotAll(options = {}) {
+        const { forceRefresh = false, provider: targetProvider } = options;
+        const rawCandidates = this.#deps.listProviders?.() ?? [];
+        const byKey = new Map();
+        for (const candidate of rawCandidates) {
+            if (candidate.provider === '')
+                continue;
+            const existing = byKey.get(candidate.provider);
+            if (existing === undefined) {
+                byKey.set(candidate.provider, {
+                    provider: candidate.provider,
+                    ...(candidate.active === true ? { active: true } : {}),
+                });
+            }
+            else if (candidate.active === true && existing.active !== true) {
+                existing.active = true;
+            }
+        }
+        for (const customProvider of this.#deps.listCustomProviders?.() ?? []) {
+            if (customProvider !== '' && !byKey.has(customProvider)) {
+                byKey.set(customProvider, { provider: customProvider, active: true });
+            }
+        }
+        if (targetProvider !== undefined && targetProvider !== '' && !byKey.has(targetProvider)) {
+            byKey.set(targetProvider, { provider: targetProvider, active: true });
+        }
+        const candidates = targetProvider !== undefined && targetProvider !== ''
+            ? [...byKey.values()].filter(item => item.provider === targetProvider)
+            : [...byKey.values()];
+        const resolvedList = await Promise.allSettled(candidates.map(candidate => this.#resolveOverviewCandidate(candidate)));
+        // Deduplicate routes that resolve to the exact same adapter + endpoint +
+        // credential (e.g. a Magpie gateway configured under both Chat and
+        // Responses routes, or two aliases sharing one API key). Prefer the
+        // adapter's canonical route key so the card keeps its clean display name.
+        const deduped = new Map();
+        for (const outcome of resolvedList) {
+            if (outcome.status !== 'fulfilled' || outcome.value === undefined)
+                continue;
+            const entry = outcome.value;
+            const existing = deduped.get(entry.dedupeKey);
+            if (existing === undefined) {
+                deduped.set(entry.dedupeKey, entry);
+            }
+            else if (entry.canonicalRoute && !existing.canonicalRoute) {
+                entry.mergedProviders = [...existing.mergedProviders, existing.provider];
+                deduped.set(entry.dedupeKey, entry);
+            }
+            else {
+                existing.mergedProviders.push(entry.provider);
+            }
+        }
+        const settled = await Promise.allSettled([...deduped.values()].map(entry => this.#queryOverviewCandidate(entry, forceRefresh)));
+        const items = [];
+        for (const outcome of settled) {
+            if (outcome.status === 'fulfilled' && outcome.value !== undefined) {
+                items.push(outcome.value);
+            }
+        }
+        items.sort(compareOverviewItems);
+        return {
+            status: 'ok',
+            fetchedAt: this.#now(),
+            intervalSec: this.intervalSec,
+            items,
+        };
+    }
+    /** Resolve credentials + adapter for one overview candidate; undefined means hidden. */
+    async #resolveOverviewCandidate(candidate) {
+        const { provider } = candidate;
+        const customRule = this.#deps.resolveCustomRule?.(provider);
+        if (customRule !== undefined) {
+            // Disabled custom rule: skip credential reads and outbound requests completely.
+            if (!customRule.enabled)
+                return undefined;
+            const template = resolveCustomQuotaTemplate(customRule.template);
+            if (template !== undefined) {
+                const stored = await this.#deps.readCustomSecrets?.(provider);
+                const secrets = stored !== undefined && (stored.template === '' || stored.template === template.id)
+                    ? stored.secrets
+                    : {};
+                if (!hasAllRequiredSecrets(template, secrets))
+                    return undefined;
+                const credentials = withCatalogBaseUrl(provider, await this.#deps.resolveCredentials(provider));
+                const adapter = buildCustomTemplateAdapter(provider, template, customRule.params ?? {}, secrets);
+                return {
+                    provider,
+                    credentials,
+                    adapter,
+                    canonicalRoute: true,
+                    dedupeKey: customDedupeKey(template, customRule.params ?? {}, secrets),
+                    mergedProviders: [],
+                };
+            }
+        }
+        const credentials = withCatalogBaseUrl(provider, await this.#deps.resolveCredentials(provider));
+        let adapter = resolveQuotaAdapter({
+            provider,
+            ...(credentials.baseUrl !== undefined ? { baseUrl: credentials.baseUrl } : {}),
+        });
+        if (adapter === undefined
+            && credentials.baseUrl !== undefined
+            && shouldProbeMagpie(provider, credentials.baseUrl)) {
+            const hit = await this.#magpieDetector.detect({
+                baseUrl: credentials.baseUrl,
+                fetchFn: this.#deps.fetchFn ?? globalThis.fetch,
+                signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+            });
+            if (hit)
+                adapter = magpieAdapter;
+        }
+        if (adapter === undefined)
+            return undefined;
+        if (adapter.usesApiKey !== false && credentials.apiKey === undefined)
+            return undefined;
+        const endpoint = normalizedEndpointKey(adapter, credentials.baseUrl);
+        const keyPart = adapter.usesApiKey !== false ? (credentials.apiKey ?? '') : (credentials.apiKey ?? '');
+        const canonicalRoute = adapter.routes !== undefined && adapter.routes.includes(provider);
+        return {
+            provider,
+            credentials,
+            adapter,
+            canonicalRoute,
+            dedupeKey: `${adapter.id}\u0000${endpoint}\u0000${keyPart}`,
+            mergedProviders: [],
+        };
+    }
+    /** Query one deduplicated overview candidate; undefined hides setup failures. */
+    async #queryOverviewCandidate(entry, forceRefresh) {
+        const providerName = displayNameOf(entry.provider, entry.credentials, entry.adapter);
+        const result = await this.#queryCached(entry.provider, undefined, providerName, entry.credentials, entry.adapter, forceRefresh);
+        if (result.status === 'error' && isSetupFailure(result))
+            return undefined;
+        if (entry.mergedProviders.length === 0)
+            return result;
+        return {
+            ...result,
+            mergedProviders: [...new Set(entry.mergedProviders)].sort(),
+        };
+    }
+    /** Serve a cached/in-flight/fresh query for one resolved provider + adapter. */
+    async #queryCached(provider, model, providerName, credentials, adapter, forceRefresh) {
+        // The cache key includes the model: a gateway adapter's windows are a
+        // function of both (the model scopes the cards), so two sessions on
+        // the same route but different models keep their own snapshots.
+        const cacheKey = `${provider}\u0000${model ?? ''}`;
+        if (forceRefresh) {
+            this.#cache.delete(cacheKey);
+        }
+        else {
+            const cached = this.#cached(cacheKey);
+            if (cached !== undefined)
+                return this.#present(cached);
+        }
+        const running = this.#inflight.get(cacheKey);
+        if (running !== undefined)
+            return this.#presentResult(await running);
+        const query = this.#query(provider, model, providerName, credentials, adapter);
+        this.#inflight.set(cacheKey, query);
+        try {
+            return this.#presentResult(await query);
+        }
+        finally {
+            this.#inflight.delete(cacheKey);
+        }
+    }
+    /** The fresh-or-cached ok result, or a live error, of one provider query. */
+    async #query(provider, model, providerName, credentials, adapter) {
+        try {
+            const result = await adapter.query({
+                provider,
+                ...(credentials.baseUrl !== undefined ? { baseUrl: credentials.baseUrl } : {}),
+                apiKey: credentials.apiKey ?? '',
+                ...(model !== undefined && model !== '' ? { model } : {}),
+                signal: AbortSignal.timeout(adapter.queryTimeoutMs ?? QUERY_TIMEOUT_MS),
+                ...(this.#deps.fetchFn !== undefined ? { fetchFn: this.#deps.fetchFn } : { fetchFn: globalThis.fetch }),
+                ...(this.#deps.readAccountBalance !== undefined ? { readAccountBalance: this.#deps.readAccountBalance } : {}),
+            });
+            const payload = {
+                status: 'ok',
+                provider,
+                ...(providerName !== undefined ? { providerName } : {}),
+                adapterId: adapter.id,
+                fetchedAt: this.#now(),
+                intervalSec: this.intervalSec,
+                ...(result.planTier !== undefined ? { planTier: result.planTier } : {}),
+                windows: result.windows,
+                ...(result.resetCards !== undefined ? { resetCards: result.resetCards } : {}),
+            };
+            this.#cache.set(`${provider}\u0000${model ?? ''}`, { at: this.#now(), payload });
+            return payload;
+        }
+        catch (error) {
+            // Errors do not cache: the panel's retry must actually re-query.
+            this.#cache.delete(`${provider}\u0000${model ?? ''}`);
+            return toQuotaFailure(provider, providerName, adapter, error, this.intervalSec, this.#now());
+        }
+    }
+    /** The unexpired ok cache entry of a provider, if one exists. */
+    #cached(provider) {
+        const entry = this.#cache.get(provider);
+        if (entry === undefined)
+            return undefined;
+        const ttl = this.#deps.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
+        if (this.#now() - entry.at >= ttl) {
+            this.#cache.delete(provider);
+            return undefined;
+        }
+        return entry.payload;
+    }
+    /** Apply the optional snapshot decorator (e.g. live auto-redeem status). */
+    #present(snapshot) {
+        return this.#deps.decorateSnapshot !== undefined
+            ? this.#deps.decorateSnapshot(snapshot)
+            : snapshot;
+    }
+    /** Apply `#present` only to ok snapshots. */
+    #presentResult(result) {
+        return result.status === 'ok' ? this.#present(result) : result;
+    }
+    /** The service clock. */
+    #now() {
+        return this.#deps.now?.() ?? Date.now();
+    }
+}
+//# sourceMappingURL=quota-service.js.map

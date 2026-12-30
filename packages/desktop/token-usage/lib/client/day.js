@@ -1,0 +1,201 @@
+/**
+ * Browser-side day vocabulary of the token-usage settings page: local day
+ * keys, quick-range arithmetic, and the zero-filled per-day series backing
+ * the trend chart. Pure functions only, so the chart and its tests share one
+ * implementation.
+ *
+ * @module token-usage/client/day
+ */
+import { dayKeyOf } from "../date-range.js";
+export { dayKeyOf, lastMonthRange, lastWeekRange, monthToDateRange, shiftedDayKey, weekToDateRange, yesterdayRange, } from "../date-range.js";
+/** Total tokens across the four buckets (billed input = input + cacheRead + cacheWrite). */
+export function totalTokens(totals) {
+    return totals.inputTokens + totals.outputTokens + totals.cacheReadTokens + totals.cacheWriteTokens;
+}
+/** The month view holding one day key. */
+export function monthViewOf(dayKey) {
+    return { year: Number(dayKey.slice(0, 4)), month: Number(dayKey.slice(5, 7)) - 1 };
+}
+/** The month view shifted by whole months (year overflow normalized). */
+export function shiftMonth(view, deltaMonths) {
+    const total = view.year * 12 + view.month + deltaMonths;
+    return { year: Math.floor(total / 12), month: ((total % 12) + 12) % 12 };
+}
+/**
+ * The month grid of one month view: Monday-first whole weeks covering the
+ * month, so every column aligns under its weekday header. Days of the
+ * neighbouring months carry `inMonth: false` — the caller renders them as
+ * blank placeholders, keeping the shown month's date texts unique (for
+ * tests and screen readers).
+ */
+export function monthGrid(view) {
+    // Local-time constructors only: string parsing would drag UTC offsets in.
+    const leading = (new Date(view.year, view.month, 1).getDay() + 6) % 7;
+    const daysInMonth = new Date(view.year, view.month + 1, 0).getDate();
+    const total = Math.ceil((leading + daysInMonth) / 7) * 7;
+    const cells = [];
+    for (let index = 0; index < total; index++) {
+        const cursor = new Date(view.year, view.month, 1 - leading + index);
+        cells.push({
+            day: dayKeyOf(cursor),
+            inMonth: cursor.getFullYear() === view.year && cursor.getMonth() === view.month,
+        });
+    }
+    return cells;
+}
+/**
+ * The zero-filled daily token series over a day range: every calendar day of
+ * the range appears once (days without records plot as zero). Absent bounds
+ * fall back to the first/last row day; no rows and no range yield [].
+ * @param rows - the (already filtered) per-day rows.
+ * @param from - first day key, inclusive.
+ * @param to - last day key, inclusive.
+ */
+export function daySeries(rows, from, to) {
+    const first = from ?? rows[0]?.day;
+    const last = to ?? (rows.length > 0 ? rows[rows.length - 1].day : undefined);
+    if (first === undefined || last === undefined || first > last)
+        return [];
+    const byDay = new Map(rows.map(row => [row.day, row]));
+    const hasCost = rows.some(row => row.cost !== undefined);
+    const hasCostBuckets = rows.some(row => row.inputCost !== undefined
+        || row.outputCost !== undefined
+        || row.cacheReadCost !== undefined
+        || row.cacheWriteCost !== undefined);
+    const points = [];
+    const cursor = new Date(`${first}T00:00:00`);
+    const end = new Date(`${last}T00:00:00`);
+    while (cursor <= end) {
+        const day = dayKeyOf(cursor);
+        const row = byDay.get(day);
+        const totals = row?.totals;
+        points.push({
+            day,
+            tokens: totals !== undefined ? totalTokens(totals) : 0,
+            inputTokens: totals?.inputTokens ?? 0,
+            outputTokens: totals?.outputTokens ?? 0,
+            cacheReadTokens: totals?.cacheReadTokens ?? 0,
+            cacheWriteTokens: totals?.cacheWriteTokens ?? 0,
+            requests: totals?.requests ?? 0,
+            failures: totals?.failures ?? 0,
+            compactions: totals?.compactions ?? 0,
+            ...(hasCost ? { cost: row?.cost ?? 0 } : {}),
+            ...(hasCostBuckets
+                ? {
+                    inputCost: row?.inputCost ?? 0,
+                    outputCost: row?.outputCost ?? 0,
+                    cacheReadCost: row?.cacheReadCost ?? 0,
+                    cacheWriteCost: row?.cacheWriteCost ?? 0,
+                }
+                : {}),
+            ...(row?.peakCost !== undefined && row.peakCost > 0 ? { peakCost: row.peakCost } : {}),
+        });
+        cursor.setDate(cursor.getDate() + 1);
+    }
+    return points;
+}
+/** Local `YYYY-MM-DDTHH` key of a date, matching the host's hour convention. */
+export function hourKeyOf(date) {
+    const hour = String(date.getHours()).padStart(2, '0');
+    return `${dayKeyOf(date)}T${hour}`;
+}
+/**
+ * The zero-filled hourly token series over a day range: every whole hour of
+ * the range appears once (hours without records plot as zero), so a single
+ * day yields the full 00:00–23:00 sequence and future hours of today read
+ * zero. The per-(hour, model) rows fold by hour. Absent bounds fall back to
+ * the first/last row hour; no rows and no range yield [].
+ * @param rows - the (already filtered) per-hour × per-model rows.
+ * @param from - first day key (`YYYY-MM-DD`), inclusive; the series starts
+ * at that day's 00:00.
+ * @param to - last day key, inclusive; the series ends at that day's 23:00.
+ */
+export function hourSeries(rows, from, to) {
+    const first = from !== undefined ? `${from}T00` : rows[0]?.hour;
+    const last = to !== undefined ? `${to}T23` : rows.length > 0 ? rows[rows.length - 1].hour : undefined;
+    if (first === undefined || last === undefined || first > last)
+        return [];
+    const hasCost = rows.some(row => row.cost !== undefined);
+    const hasCostBuckets = rows.some(row => row.inputCost !== undefined
+        || row.outputCost !== undefined
+        || row.cacheReadCost !== undefined
+        || row.cacheWriteCost !== undefined);
+    const folded = new Map();
+    for (const row of rows) {
+        const existing = folded.get(row.hour);
+        const tok = totalTokens(row.totals);
+        if (existing === undefined) {
+            folded.set(row.hour, {
+                hour: row.hour,
+                tokens: tok,
+                inputTokens: row.totals.inputTokens,
+                outputTokens: row.totals.outputTokens,
+                cacheReadTokens: row.totals.cacheReadTokens,
+                cacheWriteTokens: row.totals.cacheWriteTokens,
+                requests: row.totals.requests,
+                failures: row.totals.failures ?? 0,
+                compactions: row.totals.compactions ?? 0,
+                ...(hasCost ? { cost: row.cost ?? 0 } : {}),
+                ...(hasCostBuckets
+                    ? {
+                        inputCost: row.inputCost ?? 0,
+                        outputCost: row.outputCost ?? 0,
+                        cacheReadCost: row.cacheReadCost ?? 0,
+                        cacheWriteCost: row.cacheWriteCost ?? 0,
+                    }
+                    : {}),
+                ...(row.peakCost !== undefined && row.peakCost > 0 ? { peakCost: row.peakCost } : {}),
+                models: row.model !== '' ? [row.model] : [],
+            });
+        }
+        else {
+            existing.tokens += tok;
+            existing.inputTokens += row.totals.inputTokens;
+            existing.outputTokens += row.totals.outputTokens;
+            existing.cacheReadTokens += row.totals.cacheReadTokens;
+            existing.cacheWriteTokens += row.totals.cacheWriteTokens;
+            existing.requests += row.totals.requests;
+            existing.failures += row.totals.failures ?? 0;
+            existing.compactions += row.totals.compactions ?? 0;
+            if (hasCost)
+                existing.cost = (existing.cost ?? 0) + (row.cost ?? 0);
+            if (hasCostBuckets) {
+                existing.inputCost = (existing.inputCost ?? 0) + (row.inputCost ?? 0);
+                existing.outputCost = (existing.outputCost ?? 0) + (row.outputCost ?? 0);
+                existing.cacheReadCost = (existing.cacheReadCost ?? 0) + (row.cacheReadCost ?? 0);
+                existing.cacheWriteCost = (existing.cacheWriteCost ?? 0) + (row.cacheWriteCost ?? 0);
+            }
+            if (row.peakCost !== undefined && row.peakCost > 0) {
+                existing.peakCost = (existing.peakCost ?? 0) + row.peakCost;
+            }
+            if (row.model !== '' && !existing.models.includes(row.model))
+                existing.models.push(row.model);
+        }
+    }
+    const points = [];
+    const cursor = new Date(`${first.slice(0, 10)}T${first.slice(11)}:00:00`);
+    const end = new Date(`${last.slice(0, 10)}T${last.slice(11)}:00:00`);
+    while (cursor <= end) {
+        const hour = hourKeyOf(cursor);
+        const found = folded.get(hour);
+        points.push(found ?? {
+            hour,
+            tokens: 0,
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            requests: 0,
+            failures: 0,
+            compactions: 0,
+            ...(hasCost ? { cost: 0 } : {}),
+            ...(hasCostBuckets
+                ? { inputCost: 0, outputCost: 0, cacheReadCost: 0, cacheWriteCost: 0 }
+                : {}),
+            models: [],
+        });
+        cursor.setHours(cursor.getHours() + 1);
+    }
+    return points;
+}
+//# sourceMappingURL=day.js.map

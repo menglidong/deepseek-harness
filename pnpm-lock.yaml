@@ -1025,6 +1025,9 @@ importers:
       '@deepseek-ai/dsh-workspace':
         specifier: workspace:*
         version: link:../../packages/workspace/workspace
+      '@laoyuehanni/dsh-token-usage':
+        specifier: workspace:*
+        version: link:../../packages/desktop/token-usage
       dsh-desktop-workbenches:
         specifier: workspace:*
         version: link:../../packages/desktop/workbenches
@@ -11513,6 +11516,27 @@ importers:
       dsh-mobile-tailcat-win32-x64:
         specifier: 1.1.14
         version: 1.1.14
+
+  packages/desktop/token-usage:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-credentials':
+        specifier: workspace:*
+        version: link:../../credentials/credentials
+      '@deepseek-ai/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@deepseek-ai/dsh-settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
+      '@deepseek-ai/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
 
   packages/desktop/workbenches:
     dependencies:
