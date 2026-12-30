@@ -1022,6 +1022,9 @@ importers:
       '@deepseek-ai/dsh-shared-texture':
         specifier: workspace:*
         version: link:../../packages/shared-texture/shared-texture
+      '@deepseek-ai/dsh-web-automation':
+        specifier: workspace:*
+        version: link:../../packages/web/web-automation
       '@deepseek-ai/dsh-workspace':
         specifier: workspace:*
         version: link:../../packages/workspace/workspace
@@ -3697,6 +3700,9 @@ importers:
       '@deepseek-ai/dsh-tool-web':
         specifier: workspace:*
         version: link:../../web/tool-web
+      '@deepseek-ai/dsh-web-automation':
+        specifier: workspace:*
+        version: link:../../web/web-automation
       '@deepseek-ai/dsh-working-directory-context':
         specifier: workspace:*
         version: link:../../context/working-directory-context
@@ -4208,6 +4214,9 @@ importers:
       '@deepseek-ai/dsh-tool-workspace-dependencies':
         specifier: workspace:*
         version: link:../../skill/tool-workspace-dependencies
+      '@deepseek-ai/dsh-web-automation':
+        specifier: workspace:*
+        version: link:../../web/web-automation
       '@deepseek-ai/dsh-web-frontend':
         specifier: workspace:*
         version: link:../../../apps/web
@@ -11453,7 +11462,7 @@ importers:
         version: 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)
       '@deepseek-ai/dsh-settings':
         specifier: ^0.1.1-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.2.2-rc.1 || ^0.2.3-alpha.1 || ^0.3.0-alpha.1 || ^0.4.0-alpha.1 || ^0.4.0-0
-        version: 0.4.0-alpha.1(c22547b48a90d9c89f5d7afcf74a0d60)
+        version: 0.4.0-alpha.1(46954cb920acfb1c95c3eb4a6267f81a)
       '@deepseek-ai/dsh-tools':
         specifier: ^0.1.1-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.2.2-rc.1 || ^0.2.3-alpha.1 || ^0.3.0-alpha.1 || ^0.4.0-alpha.1 || ^0.4.0-0
         version: 0.3.0-rc.4(c31ce4e4b6af938f54b0fbd425ad452f)
@@ -24565,6 +24574,57 @@ importers:
         specifier: workspace:*
         version: link:../../util/error
 
+  packages/web/web-automation:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-client-connection':
+        specifier: workspace:*
+        version: link:../../client/connection
+      '@deepseek-ai/dsh-client-locale':
+        specifier: workspace:*
+        version: link:../../client/locale
+      '@deepseek-ai/dsh-client-store':
+        specifier: workspace:*
+        version: link:../../client/store
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../../client/ui-primitives
+      '@deepseek-ai/dsh-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../../client/ui-renderer
+      '@deepseek-ai/dsh-client-ui-session':
+        specifier: workspace:*
+        version: link:../../client/ui-session
+      '@deepseek-ai/dsh-client-ui-sidebar-right':
+        specifier: workspace:*
+        version: link:../../client/ui-sidebar-right
+      '@deepseek-ai/dsh-client-ui-slots':
+        specifier: workspace:*
+        version: link:../../client/ui-slots
+      '@deepseek-ai/dsh-client-ui-tool':
+        specifier: workspace:*
+        version: link:../../client/ui-tool
+      '@deepseek-ai/dsh-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+      '@deepseek-ai/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@deepseek-ai/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+
   packages/web/web-deepseek-api:
     dependencies:
       '@deepseek-ai/schemastery':
@@ -26171,11 +26231,6 @@ packages:
       node-addon-require-builtin:
         optional: true
 
-  '@deepseek-ai/cordis-plugin-timer@1.3.2-alpha.3':
-    resolution: {integrity: sha512-q7jpAmKCYIHTMZmGHz3W3kQvZ6h9m1bT1gAJE9UmdJIegl62/RJsfTV8PQKXcToaZ1lErLpfeV1UqN8H7lv5mg==}
-    peerDependencies:
-      '@deepseek-ai/cordis': ~4.2.2-alpha.3
-
   '@deepseek-ai/cordis@4.2.1':
     resolution: {integrity: sha512-Rjk4v00CUpqyKhH9jdvK+Y8nPLQs249EiCz363d+rApBuGsPGTreV6zP3UAsS+7D2MAmwhT4S6kk20S2Pv8Irw==}
     hasBin: true
@@ -26225,12 +26280,6 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ~4.2.2-alpha.3
 
-  '@deepseek-ai/dsh-cmdline@0.4.0-alpha.1':
-    resolution: {integrity: sha512-346I8tWYUWReawXKk2S6JbPXTuFX3OIdxEnjXlA4b1zlt0FXirjVjOSLaadn6xhbD6WGmTY4klqXYyzZ2T/1WQ==}
-    peerDependencies:
-      '@deepseek-ai/cordis': ~4.2.2-alpha.3
-      '@deepseek-ai/cordis-plugin-loader': ~1.2.2-alpha.3
-
   '@deepseek-ai/dsh-config-editor@0.4.0-alpha.1':
     resolution: {integrity: sha512-Dhjn3Iui154idoYimPXzxgdgW4u3OChaZJPwAqZrb58BjM3emnx1afFdO/yYyhNgncVdChxY4X0Kg4r/RikyrQ==}
     peerDependencies:
@@ -26264,16 +26313,6 @@ packages:
       '@deepseek-ai/cordis': ~4.2.2-alpha.3
       '@deepseek-ai/dsh-error': 0.4.0-alpha.1
       '@deepseek-ai/dsh-sandbox': 0.4.0-alpha.1
-
-  '@deepseek-ai/dsh-hmr@0.4.0-alpha.1':
-    resolution: {integrity: sha512-DH168z/lK4cjgKKNaJs8rdumlPHhndxQ/0/fFfoYjYdvtAdPVWr2t5ONon/L82LEEBJlxjsX2dUvhKGjnzSAtA==}
-    peerDependencies:
-      '@deepseek-ai/cordis': ~4.2.2-alpha.3
-      '@deepseek-ai/cordis-plugin-include': ~1.2.2-alpha.3
-      '@deepseek-ai/cordis-plugin-loader': ~1.2.2-alpha.3
-      '@deepseek-ai/cordis-plugin-timer': ~1.3.2-alpha.3
-      '@deepseek-ai/dsh-app-boot': 0.4.0-alpha.1
-      '@deepseek-ai/dsh-cmdline': 0.4.0-alpha.1
 
   '@deepseek-ai/dsh-home-paths@0.4.0-alpha.1':
     resolution: {integrity: sha512-cxBF2cAyP/fX1VpnS1EcfFRqOT4L8/2pPPfa6e6t7UEWIPRmF6x7knwM5VyA+Tr+3CFkTO2zcoKmIxIogOk30A==}
@@ -35142,12 +35181,6 @@ snapshots:
     optionalDependencies:
       node-addon-require-builtin: 0.1.10
 
-  '@deepseek-ai/cordis-plugin-timer@1.3.2-alpha.3(@deepseek-ai/cordis@4.2.1)':
-    dependencies:
-      '@deepseek-ai/cordis': 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))
-      '@deepseek-ai/cosmokit': link:vendor/cosmokit
-    optional: true
-
   '@deepseek-ai/cordis@4.2.1(@deepseek-ai/cordis-plugin-include@1.2.1)(@deepseek-ai/cordis-plugin-loader@1.2.1)':
     dependencies:
       '@deepseek-ai/cosmokit': link:vendor/cosmokit
@@ -35211,22 +35244,14 @@ snapshots:
       '@deepseek-ai/cordis': 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))
       '@deepseek-ai/schemastery': link:vendor/schemastery
 
-  '@deepseek-ai/dsh-cmdline@0.4.0-alpha.1(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)':
-    dependencies:
-      '@deepseek-ai/cordis': 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))
-      '@deepseek-ai/cordis-plugin-loader': 1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10)
-    optional: true
-
-  '@deepseek-ai/dsh-config-editor@0.4.0-alpha.1(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-app-boot@0.4.0-alpha.1(@deepseek-ai/cordis-plugin-group@1.2.2-alpha.3(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-home-paths@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-launch-environment@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)))(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-hmr@0.4.0-alpha.1(17f2a59cc11e244674238d27a3c15cda))':
+  '@deepseek-ai/dsh-config-editor@0.4.0-alpha.1(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-app-boot@0.4.0-alpha.1(@deepseek-ai/cordis-plugin-group@1.2.2-alpha.3(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-home-paths@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-launch-environment@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)))(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))':
     dependencies:
       '@deepseek-ai/cordis': 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))
       '@deepseek-ai/cordis-plugin-include': 1.2.2-alpha.3(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)
       '@deepseek-ai/cordis-plugin-loader': 1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10)
       '@deepseek-ai/dsh-app-boot': 0.4.0-alpha.1(@deepseek-ai/cordis-plugin-group@1.2.2-alpha.3(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-home-paths@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-launch-environment@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))
       '@deepseek-ai/dsh-atomic-write': 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))
-      yaml: 2.9.0
-    optionalDependencies:
-      '@deepseek-ai/dsh-hmr': 0.4.0-alpha.1(17f2a59cc11e244674238d27a3c15cda)
+      yaml: 2.9.1
     transitivePeerDependencies:
       - '@deepseek-ai/dsh-error'
 
@@ -35248,21 +35273,6 @@ snapshots:
       '@deepseek-ai/dsh-error': 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)
       '@deepseek-ai/dsh-fs-patch': 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)
       '@deepseek-ai/dsh-sandbox': 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-llm@packages+llm+llm))
-
-  '@deepseek-ai/dsh-hmr@0.4.0-alpha.1(17f2a59cc11e244674238d27a3c15cda)':
-    dependencies:
-      '@babel/code-frame': 7.29.7
-      '@deepseek-ai/cordis': 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))
-      '@deepseek-ai/cordis-plugin-include': 1.2.2-alpha.3(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)
-      '@deepseek-ai/cordis-plugin-loader': 1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10)
-      '@deepseek-ai/cordis-plugin-timer': 1.3.2-alpha.3(@deepseek-ai/cordis@4.2.1)
-      '@deepseek-ai/dsh-app-boot': 0.4.0-alpha.1(@deepseek-ai/cordis-plugin-group@1.2.2-alpha.3(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-home-paths@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-launch-environment@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))
-      '@deepseek-ai/dsh-cmdline': 0.4.0-alpha.1(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)
-      '@deepseek-ai/schemastery': link:vendor/schemastery
-      chokidar: 5.0.0
-      node-addon-require-builtin: 0.1.10
-      picomatch: 4.0.7
-    optional: true
 
   '@deepseek-ai/dsh-home-paths@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)':
     dependencies:
@@ -35344,17 +35354,17 @@ snapshots:
       '@deepseek-ai/dsh-llm': link:packages/llm/llm
       '@deepseek-ai/dsh-util-values': 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)
 
-  '@deepseek-ai/dsh-settings@0.4.0-alpha.1(c22547b48a90d9c89f5d7afcf74a0d60)':
+  '@deepseek-ai/dsh-settings@0.4.0-alpha.1(46954cb920acfb1c95c3eb4a6267f81a)':
     dependencies:
       '@deepseek-ai/cordis': 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))
       '@deepseek-ai/cordis-plugin-loader': 1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10)
       '@deepseek-ai/cosmokit': link:vendor/cosmokit
       '@deepseek-ai/dsh-brand': 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)
-      '@deepseek-ai/dsh-config-editor': 0.4.0-alpha.1(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-app-boot@0.4.0-alpha.1(@deepseek-ai/cordis-plugin-group@1.2.2-alpha.3(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-home-paths@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-launch-environment@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)))(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-hmr@0.4.0-alpha.1(17f2a59cc11e244674238d27a3c15cda))
+      '@deepseek-ai/dsh-config-editor': 0.4.0-alpha.1(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-app-boot@0.4.0-alpha.1(@deepseek-ai/cordis-plugin-group@1.2.2-alpha.3(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-home-paths@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-launch-environment@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)))(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1))
       '@deepseek-ai/dsh-session': 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-llm@packages+llm+llm)
       '@deepseek-ai/dsh-util-values': 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.1)
       '@deepseek-ai/schemastery': link:vendor/schemastery
-      yaml: 2.9.0
+      yaml: 2.9.1
     transitivePeerDependencies:
       - '@deepseek-ai/cordis-plugin-include'
       - '@deepseek-ai/dsh-app-boot'

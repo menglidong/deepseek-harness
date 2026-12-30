@@ -21,3 +21,9 @@
         settingsSectionEnabled: true
         sidebarPinned: true
         sidebarSummaryEnabled: false
+    - id: web-automation
+      name: '@deepseek-ai/dsh-web-automation'
+      disabled: !!js "process.env.GAIA_DISABLE_WEB_AUTOMATION === '1'"
+      config:
+        rootDir: !!js dshHomePath('web-automation')
+        mode: !!js "process.env.GAIA_WEB_AUTOMATION_MODE === 'script' ? 'script' : 'tools'"

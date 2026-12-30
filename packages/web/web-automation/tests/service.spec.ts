@@ -1,0 +1,164 @@
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WebAutomationService } from '../src/service.ts'
+import type { ResolvedWebAutomationConfig, WebAutomationStreamEvent } from '../src/types.ts'
+
+interface FakeChild {
+  spec: SubprocessSpawnSpec
+  script: string
+  handle: SubprocessHandle
+  terminate: ReturnType<typeof vi.fn>
+  finish: (code: number | null) => void
+}
+
+function makeFakeSpawner() {
+  const children: FakeChild[] = []
+  const spawn = (spec: SubprocessSpawnSpec): SubprocessHandle => {
+    const stdout = new PassThrough()
+    const stderr = new PassThrough()
+    const stdin = new PassThrough()
+    const emitter = new EventEmitter()
+    let resolveDone!: (outcome: { exitCode: number | null; signal: null }) => void
+    const done = new Promise<{ exitCode: number | null; signal: null }>((resolve) => { resolveDone = resolve })
+    const chunks: string[] = []
+    stdin.on('data', c => chunks.push(String(c)))
+    let scriptText = ''
+    stdin.on('end', () => { scriptText = chunks.join('') })
+    const terminate = vi.fn(() => {
+      resolveDone({ exitCode: null, signal: null })
+    })
+    const handle = {
+      stdin,
+      stdout,
+      stderr,
+      control: undefined,
+      collected: {},
+      done,
+      terminate,
+      waitForExit: async () => true,
+    } as unknown as SubprocessHandle
+    const child: FakeChild = {
+      spec,
+      get script() { return scriptText },
+      handle,
+      terminate,
+      finish: code => resolveDone({ exitCode: code, signal: null }),
+    }
+    children.push(child)
+    void emitter
+    return handle
+  }
+  return { spawn, children }
+}
+
+function makeConfig(rootDir: string): ResolvedWebAutomationConfig {
+  return {
+    mode: 'tools',
+    includeSnapshotTool: true,
+    egoPath: process.execPath, // existing executable so probeEnvironment finds a real binary; spawner is faked
+    serverName: undefined,
+    environments: [],
+    frameQuality: 60,
+    frameIntervalMs: 120,
+    idleStopMs: 90_000,
+    maxActions: 50,
+    maxOutputChars: 30_000,
+    rootDir,
+  }
+}
+
+describe('WebAutomationService', () => {
+  const dirs: string[] = []
+  const services: WebAutomationService[] = []
+
+  afterEach(async () => {
+    for (const s of services.splice(0)) await s.dispose()
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
+    vi.restoreAllMocks()
+  })
+
+  it('authenticates ingest tokens, streams frames, and honors stop control', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'gaia-webauto-'))
+    dirs.push(rootDir)
+    const fake = makeFakeSpawner()
+    const service = new WebAutomationService({ config: makeConfig(rootDir), spawnSubprocess: fake.spawn })
+    services.push(service)
+    await service.start()
+    const port = (service as unknown as { ingestPort: number }).ingestPort
+
+    const events: WebAutomationStreamEvent[] = []
+    const unsubscribe = service.subscribeSession('session-1', 'stream-1', true, e => events.push(e))
+    await vi.waitFor(() => expect(fake.children.length).toBe(1), { timeout: 5000 })
+
+    const script = fake.children[0]!.script
+    const token = /const TOKEN = "([^"]+)";/.exec(script)?.[1]
+    expect(token).toBeTruthy()
+    const ingestUrl = `http://127.0.0.1:${port}/ingest`
+    const send = (authToken: string, body: unknown) => fetch(ingestUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${authToken}` },
+      body: JSON.stringify(body),
+    })
+
+    expect((await send('wrong-token', { type: 'heartbeat' })).status).toBe(401)
+
+    const tabs = [{ label: 'p1', title: '个人主页', url: 'https://juejin.cn/user/1', active: true }]
+    const okRes = await send(token!, { type: 'frame', spaceName: 'gaia-x', pageLabel: 'p1', tabs, data: 'AAAA', at: Date.now() })
+    expect(okRes.status).toBe(200)
+    expect(await okRes.json()).toEqual({ stop: false })
+
+    const frames = events.filter(e => e.type === 'frame')
+    expect(frames.length).toBeGreaterThan(0)
+    expect(service.stateFor('session-1').status).toBe('live')
+    expect(service.stateFor('session-1').tabs[0]?.title).toBe('个人主页')
+    expect(service.cachedFrame('session-1')?.data).toBe('AAAA')
+
+    // Selecting another page makes Host request a switch on the next ingest response.
+    service.selectPage('session-1', 'p2')
+    const switchRes = await send(token!, { type: 'heartbeat', pageLabel: 'p1', tabs })
+    expect(await switchRes.json()).toEqual({ stop: false, switchPageLabel: 'p2' })
+
+    // Unsubscribing the last visible stream (with no recent tool call) makes next ingest return stop:true.
+    unsubscribe()
+    await send(token!, { type: 'heartbeat', pageLabel: 'p1', tabs })
+    const stopRes = await send(token!, { type: 'heartbeat', pageLabel: 'p1', tabs })
+    expect(await stopRes.json()).toEqual({ stop: true })
+  })
+
+  it('records action lifecycle, persists history, and restores non-running statuses', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'gaia-webauto-hist-'))
+    dirs.push(rootDir)
+    const fake = makeFakeSpawner()
+    const service = new WebAutomationService({ config: makeConfig(rootDir), spawnSubprocess: fake.spawn })
+    services.push(service)
+
+    const events: WebAutomationStreamEvent[] = []
+    const off = service.subscribeGlobal(() => {})
+    void off
+    const unsub = service.subscribeSession('sess-h', 'stream-h', false, e => events.push(e))
+    const actionId = service.recordStart('sess-h', 'web_open', 'https://example.com', 'call-1')
+    service.recordFinish('sess-h', actionId, 'ok', 'Example Domain', 321)
+    const evalId = service.recordStart('sess-h', 'web_evaluate', '() => document.title', 'call-2')
+    service.recordFinish('sess-h', evalId, 'timeout', 'evaluate timed out', 2000)
+
+    const rows = service.actionsFor('sess-h')
+    expect(rows.length).toBe(2)
+    expect(rows[0]).toMatchObject({ id: 'call-1', kind: 'open', command: 'https://example.com', status: 'ok', durationMs: 321 })
+    expect(rows[1]).toMatchObject({ kind: 'evaluate', status: 'timeout', durationMs: 2000 })
+    expect(events.filter(e => e.type === 'action-upsert').length).toBe(4)
+    unsub()
+    await service.dispose()
+
+    const restored = new WebAutomationService({ config: makeConfig(rootDir), spawnSubprocess: fake.spawn })
+    services.push(restored)
+    const restoredRows = restored.actionsFor('sess-h')
+    expect(restoredRows.length).toBe(2)
+    expect(restoredRows[0]?.durationMs).toBe(321)
+    expect(restoredRows[0]?.status).toBe('ok')
+  })
+})

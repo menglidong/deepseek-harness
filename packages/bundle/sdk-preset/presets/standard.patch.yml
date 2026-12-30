@@ -44,6 +44,8 @@
                 - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
+            config:
+              excludedSkills: !!js "process.env.GAIA_WEB_AUTOMATION_MODE === 'script' ? [] : ['ego-browser']"
           - id: command-goal
             name: '@deepseek-ai/dsh-command-goal'
           - id: tool-goal
@@ -113,6 +115,9 @@
             config:
               fetch: true
               searchTimeoutMs: 60000
+          - id: web-automation-tools
+            name: '@deepseek-ai/dsh-web-automation/tools'
+            disabled: !!js "process.env.GAIA_WEB_AUTOMATION_MODE === 'script'"
           - id: tool-cordis
             name: '@deepseek-ai/dsh-tool-cordis'
           - id: present

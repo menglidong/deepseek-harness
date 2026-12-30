@@ -1,0 +1,67 @@
+.row {
+  display: flex;
+  flex-direction: column;
+  margin: 2px 0;
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  text-align: left;
+  cursor: pointer;
+}
+
+.summary:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.toolBadge {
+  flex: 0 0 auto;
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.duration {
+  flex: 0 0 auto;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+}
+
+.chevron {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.detail {
+  margin: 2px 0 4px 26px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 260px;
+  overflow: auto;
+}
