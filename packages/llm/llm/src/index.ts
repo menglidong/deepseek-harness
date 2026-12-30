@@ -18,7 +18,9 @@ import type {
   LlmImageRequestPricing,
   LlmModelContext,
   LlmModelDiscoveryRequest,
+  LlmModelFieldOverrides,
   LlmModelInfo,
+  LlmModelOverridesView,
   LlmResolvedModelInfo,
   LlmProviderInfo,
   ModelModality,
@@ -341,6 +343,14 @@ export interface DirectoryRegistrationHandle {
  * The abstract `llm` service: an adapter registry plus a streaming model-call
  * API, interceptable via the `llm/stream` waterfall.
  */
+/** Revision-fenced persistence behind one settings namespace's model-override editor. */
+export interface LlmModelOverridesStore {
+  /** Current stored snapshot. */
+  read(): LlmModelOverridesView
+  /** Replace the stored overrides when the caller holds the current revision. */
+  write(overrides: Record<string, LlmModelFieldOverrides>, expectedRevision: number): LlmModelOverridesView
+}
+
 export class LlmRuntime extends TypertRemoteService {
   private adapters = new Map<string, AdapterRegistration>()
   private directory = new Map<string, LlmConfigurableProvider>()
@@ -348,6 +358,7 @@ export class LlmRuntime extends TypertRemoteService {
     string,
     (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>
   >()
+  private modelOverridesStores = new Map<string, LlmModelOverridesStore>()
 
   constructor(ctx: Context) {
     super(ctx, 'llm')
@@ -645,6 +656,96 @@ export class LlmRuntime extends TypertRemoteService {
           settingsNs,
           ...request.baseURL === undefined ? {} : { baseURL: request.baseURL },
         },
+        { cause: error },
+      )
+    }
+  }
+
+  /**
+   * Offer a revision-fenced model-override store for one settings namespace.
+   * Disposed with the calling fiber.
+   * @param settingsNs - settings namespace whose model overrides this store owns.
+   * @param store - backing persistence for the namespace's model overrides.
+   * @returns disposer that withdraws the store.
+   */
+  registerModelOverrides(settingsNs: string, store: LlmModelOverridesStore): () => void {
+    const dispose = this.ctx.effect(function* (this: LlmRuntime) {
+      if (settingsNs.length === 0) {
+        throw new LlmError('model overrides need a non-empty settings namespace', 'INVALID_MODEL_OVERRIDES')
+      }
+      if (this.modelOverridesStores.has(settingsNs)) {
+        throw new LlmError(`model overrides for "${settingsNs}" are already registered`, 'DUPLICATE_MODEL_OVERRIDES')
+      }
+      this.modelOverridesStores.set(settingsNs, store)
+      yield () => {
+        this.modelOverridesStores.delete(settingsNs)
+      }
+    }.bind(this), 'llm.registerModelOverrides()')
+    return () => void dispose()
+  }
+
+  /** Read one namespace's stored model overrides; used in-process and by the Remote adapter. */
+  readModelOverrides(settingsNs: string): LlmModelOverridesView {
+    const store = this.modelOverridesStores.get(settingsNs)
+    if (store === undefined) throw new LlmError(`no model-override store is registered for "${settingsNs}"`, 'NO_MODEL_OVERRIDES')
+    const view = store.read()
+    return { revision: view.revision, overrides: structuredClone(view.overrides) }
+  }
+
+  /** Commit new model overrides for one namespace through its registered store. */
+  writeModelOverrides(
+    settingsNs: string,
+    overrides: Record<string, LlmModelFieldOverrides>,
+    expectedRevision: number,
+  ): Promise<LlmModelOverridesView> {
+    const store = this.modelOverridesStores.get(settingsNs)
+    if (store === undefined) throw new LlmError(`no model-override store is registered for "${settingsNs}"`, 'NO_MODEL_OVERRIDES')
+    const view = store.write(structuredClone(overrides), expectedRevision)
+    return Promise.resolve({ revision: view.revision, overrides: structuredClone(view.overrides) })
+  }
+
+  /**
+   * Remote adapter for reading a namespace's model overrides.
+   * @param settingsNs - namespace owning the model-override store.
+   * @returns stored overrides and current revision.
+   * @throws RemoteError with `llm/model-overrides-unsupported` when the namespace has no store.
+   */
+  @Remote('getModelOverrides')
+  remoteGetModelOverrides(settingsNs: string): LlmModelOverridesView {
+    try {
+      return this.readModelOverrides(settingsNs)
+    } catch (error: unknown) {
+      throw new RemoteError(
+        'llm/model-overrides-unsupported',
+        error instanceof Error ? error.message : String(error),
+        { settingsNs },
+        { cause: error },
+      )
+    }
+  }
+
+  /**
+   * Remote adapter for replacing a namespace's model overrides under a revision fence.
+   * @param settingsNs - namespace owning the model-override store.
+   * @param overrides - complete next override map keyed by model id.
+   * @param expectedRevision - revision the caller read its draft from.
+   * @returns the committed snapshot and next revision.
+   * @throws RemoteError with conflict or rejection codes when the write does not commit.
+   */
+  @Remote('mutateModelOverrides')
+  async remoteMutateModelOverrides(
+    settingsNs: string,
+    overrides: Record<string, LlmModelFieldOverrides>,
+    expectedRevision: number,
+  ): Promise<LlmModelOverridesView> {
+    try {
+      return await this.writeModelOverrides(settingsNs, overrides, expectedRevision)
+    } catch (error: unknown) {
+      const conflict = error instanceof LlmError && error.code === 'MODEL_OVERRIDES_CONFLICT'
+      throw new RemoteError(
+        conflict ? 'llm/model-overrides-conflict' : 'llm/model-overrides-rejected',
+        error instanceof Error ? error.message : String(error),
+        { settingsNs },
         { cause: error },
       )
     }

@@ -10,6 +10,7 @@ import {
 import type { DeepSeekRequestAuth, ListedCatalog, ListingView, ModelListing, ResolvedDeepSeekOptions } from '@deepseek-ai/dsh-llm-deepseek'
 import { cancelAccountTasks, installAccountTaskCancellation } from './account-tasks.ts'
 import { Config, plainAccountOptions, resolveAccountOptions } from './config.ts'
+import { createModelOverridesStore, toModelOverrides } from './model-overrides.ts'
 
 export { Config } from './config.ts'
 export const name = 'llm-deepseek-account'
@@ -26,7 +27,17 @@ interface AccountConnection extends ResolvedDeepSeekOptions {
 
 export function apply(ctx: Context, config: Config): void {
   const environment = launchEnvironmentOf(ctx)
-  const settings = () => resolveAccountOptions(plainAccountOptions(config), environment)
+  const profileContext: unknown = ctx.get('profileContext')
+  const profileDir = typeof profileContext === 'object' && profileContext !== null
+    && 'dir' in profileContext && typeof profileContext.dir === 'string' ? profileContext.dir : undefined
+  const overrideStore = createModelOverridesStore(profileDir)
+  const settings = () => {
+    const plain = plainAccountOptions(config)
+    return resolveAccountOptions({
+      ...plain,
+      modelOverrides: { ...plain.modelOverrides, ...toModelOverrides(overrideStore.read().overrides) },
+    }, environment)
+  }
   settings()
   // Every other DeepSeek consumer billed by the account sends the sign-in to this route's deployment.
   ctx.effect(() => ctx.deepseekAuth.connect('account', PROVIDER, () => ({ baseURL: settings().protocol.baseURL })), 'llm-deepseek-account: account deployment')
@@ -97,6 +108,27 @@ export function apply(ctx: Context, config: Config): void {
   }
   const entry = { provider: PROVIDER, displayName: 'GAIA Account', settingsNs: ctx.fiber.entry?.options.id ?? name, settingsPath: [] }
   const directory = ctx.llm.registerConfigurableProviders([entry])
+  ctx.llm.registerModelOverrides(entry.settingsNs, overrideStore)
+  // The override editor reads pre-override catalog defaults as placeholders.
+  ctx.llm.registerModelDiscovery(entry.settingsNs, async (_request, signal) => {
+    const view = await catalog.view(settings().catalog, signal)
+    if (!view.authenticated) return []
+    const resolved = settings()
+    const { offered } = resolveListedCatalog({
+      listing: view.listing?.entries,
+      supported,
+      overrides: {},
+      routeMaxTokens: resolved.protocol.maxTokens,
+      clientVersion: APP_IDENTITY.version,
+    })
+    return offered.map(model => ({
+      id: model.id,
+      ...model.name === undefined ? {} : { name: model.name },
+      ...model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow },
+      ...model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens },
+      ...model.inputModalities === undefined ? {} : { inputModalities: [...model.inputModalities] },
+    }))
+  })
   let reportedError: string | undefined
   /** Publish override diagnostics on the provider directory. */
   const discovered = (view: ListingView): AccountConnection => {

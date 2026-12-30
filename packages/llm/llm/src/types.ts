@@ -336,7 +336,39 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly settingsNs: string
       readonly baseURL?: string
     }
+    /** No model-override store is registered for the requested settings namespace. */
+    'llm/model-overrides-unsupported': {
+      readonly settingsNs: string
+    }
+    /** The stored model overrides moved past the revision the editor opened at. */
+    'llm/model-overrides-conflict': {
+      readonly settingsNs: string
+    }
+    /** A model-override write failed validation or persistence. */
+    'llm/model-overrides-rejected': {
+      readonly settingsNs: string
+    }
   }
+}
+
+/** Per-model parameter fields a model-override store can persist for one model id. */
+export interface LlmModelFieldOverrides {
+  /** Display name override; absent means inherit the catalog name. */
+  name?: string
+  /** Positive integer context window in tokens; absent means inherit. */
+  contextWindow?: number
+  /** Positive integer maximum output tokens; absent means inherit. */
+  maxTokens?: number
+  /** Accepted input modalities; absent means inherit. */
+  inputModalities?: readonly ModelModality[]
+}
+
+/** One revision-stamped snapshot of stored model overrides keyed by model id. */
+export interface LlmModelOverridesView {
+  /** Stored per-model override entries. */
+  readonly overrides: Record<string, LlmModelFieldOverrides>
+  /** Monotonic revision bumped on every committed write. */
+  readonly revision: number
 }
 
 /**

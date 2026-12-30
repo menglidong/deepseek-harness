@@ -19,6 +19,7 @@ import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import type { ModelsOperations } from './operations.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import { ProviderEditor, type ProviderEditorProps } from './ProviderEditor.tsx'
+import { AccountModelsEditor } from './AccountModelsEditor.tsx'
 import { ModelsGuideLink } from './ModelsGuideLink.tsx'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
@@ -114,6 +115,21 @@ function emptyLayer(layer: unknown): boolean {
 
 /** Render an editor for either the setup posture or an expanded provider row. */
 function renderProviderEditor({ target, row, ...props }: ProviderEditorRenderProps): ReactNode {
+  if (target.provider === 'deepseek-account') {
+    return (
+      <AccountModelsEditor
+        key={[target.settingsNs, ...target.settingsPath].join('\n')}
+        provider={target.provider}
+        displayName={target.displayName}
+        namespace={props.namespace}
+        operations={props.operations}
+        t={props.t}
+        {...props.hideTitle === undefined ? {} : { hideTitle: props.hideTitle }}
+        readOnly={props.readOnly}
+        onClose={props.onClose}
+      />
+    )
+  }
   return (
     <ProviderEditor
       // A route's settings address changes when a provider row starts or stops serving it; a draft and
@@ -556,9 +572,8 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                       : null}
                 </span>
                 <span className={styles['rowActions']}>
-                  {/* The account catalog comes from the account listing; its model overrides live in cordis.patch.yml.
-                      An open card is dismissed by its own Cancel. */}
-                  {row.entry.provider === 'deepseek-account' || open
+                  {/* An open card is dismissed by its own Cancel or Apply. */}
+                  {open
                     ? null
                     : (
                       <button

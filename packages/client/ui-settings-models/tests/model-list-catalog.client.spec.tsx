@@ -14,6 +14,8 @@ function operations(discoverModels: ModelsOperations['discoverModels']): ModelsO
     storeCredential: vi.fn(),
     removeCredential: vi.fn(),
     writeSettings: vi.fn(),
+    readModelOverrides: vi.fn(() => Promise.resolve({ kind: 'found' as const, view: { overrides: {}, revision: 1 } })),
+    writeModelOverrides: vi.fn(),
   }
 }
 

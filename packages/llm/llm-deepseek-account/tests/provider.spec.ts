@@ -1,5 +1,8 @@
 /** The account route serves its /models listing, gates models, and keeps discovery independent of the API-key route. */
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -234,4 +237,83 @@ it('connects its route id and deployment, so other DeepSeek consumers send the a
   expect(ctx.deepseekAuth.routeKind('deepseek-account')).toBeUndefined()
   expect(await ctx.deepseekAuth.authorize(search)).toMatchObject({ endpoint: 'https://api.deepseek.com/v1/tools/search' })
   expect(asked).toEqual(['https://account.deepseek.test/v1/tools/search', 'https://api.deepseek.com/v1/tools/search'])
+})
+
+it('registers settings discovery with pre-override defaults and withdraws it on unload', async () => {
+  const server = await listing(json({ data: [FLASH, PRO] }))
+  const ctx = await host(server.origin)
+  await ctx.plugin(DeepSeekAuth)
+  const account = ctx.plugin(Account, {
+    baseURL: server.baseURL,
+    maxTokens: 500_000,
+    modelOverrides: { 'deepseek-flash': { name: 'Renamed Flash', contextWindow: 262_144, maxTokens: 8_192 } },
+  })
+  await account
+
+  await expect(ctx.llm.discoverModels('llm-deepseek-account', { provider: 'deepseek-account' })).resolves.toEqual([
+    { id: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash', contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text', 'image'] },
+    { id: 'deepseek-v4-pro', name: 'DeepSeek-V4-Pro', contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text'] },
+  ])
+  const listed = await ctx.llm.listModels('deepseek-account')
+  expect(listed.map(model => [model.id, model.name])).toEqual([
+    ['deepseek-flash', 'Renamed Flash'], ['deepseek-v4-pro', 'DeepSeek-V4-Pro'],
+  ])
+
+  await account.dispose()
+  await expect(ctx.llm.discoverModels('llm-deepseek-account', { provider: 'deepseek-account' }))
+    .rejects.toMatchObject({ code: 'NO_DISCOVERY' })
+})
+
+it('returns no settings discovery candidates when the account credential is absent', async () => {
+  const server = await listing(json({ data: [FLASH, PRO] }))
+  const ctx = await host(server.origin, () => undefined)
+  await ctx.plugin(DeepSeekAuth)
+  await ctx.plugin(Account, { baseURL: server.baseURL })
+  await expect(ctx.llm.discoverModels('llm-deepseek-account', { provider: 'deepseek-account' })).resolves.toEqual([])
+})
+
+it('stores modelOverrides outside patch config with revision fencing and applies them live', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-account-overrides-it-'))
+  try {
+    const server = await listing(json({ data: [FLASH, PRO] }))
+    const ctx = await host(server.origin)
+    ctx.provide('profileContext' as never, { dir } as never)
+    await ctx.plugin(DeepSeekAuth)
+    const account = ctx.plugin(Account, { baseURL: server.baseURL })
+    await account
+
+    expect(ctx.llm.readModelOverrides('llm-deepseek-account')).toEqual({ overrides: {}, revision: 1 })
+    const view = await ctx.llm.writeModelOverrides('llm-deepseek-account', {
+      'deepseek-flash': { contextWindow: 262_144, maxTokens: 8_192 },
+    }, 1)
+    expect(view.revision).toBe(2)
+    expect(JSON.parse(readFileSync(join(dir, 'llm-deepseek-account.model-overrides.json'), 'utf8'))).toEqual({
+      version: 1, revision: 2, overrides: { 'deepseek-flash': { contextWindow: 262_144, maxTokens: 8_192 } },
+    })
+
+    await expect(ctx.llm.remoteMutateModelOverrides('llm-deepseek-account', {}, 1)).rejects.toMatchObject({
+      code: 'llm/model-overrides-conflict',
+    })
+    await expect(ctx.llm.remoteMutateModelOverrides('llm-deepseek-account', { m: { contextWindow: -5 } }, 2)).rejects.toMatchObject({
+      code: 'llm/model-overrides-rejected',
+    })
+
+    const discovery = await ctx.llm.discoverModels('llm-deepseek-account', { provider: 'deepseek-account' })
+    expect(discovery.find(model => model.id === 'deepseek-flash')?.contextWindow).toBe(1_048_576)
+    const listed = await ctx.llm.listModels('deepseek-account')
+    expect(listed.map(model => model.id)).toContain('deepseek-flash')
+
+    await account.dispose()
+    expect(() => ctx.llm.readModelOverrides('llm-deepseek-account')).toThrow(expect.objectContaining({ code: 'NO_MODEL_OVERRIDES' }))
+
+    const nextCtx = await host(server.origin)
+    nextCtx.provide('profileContext' as never, { dir } as never)
+    await nextCtx.plugin(DeepSeekAuth)
+    await nextCtx.plugin(Account, { baseURL: server.baseURL })
+    expect(nextCtx.llm.readModelOverrides('llm-deepseek-account').overrides['deepseek-flash']).toEqual({
+      contextWindow: 262_144, maxTokens: 8_192,
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

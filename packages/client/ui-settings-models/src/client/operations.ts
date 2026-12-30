@@ -7,7 +7,7 @@
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {
-  LlmDiscoveredModel, LlmModelDiscoveryRequest,
+  LlmDiscoveredModel, LlmModelDiscoveryRequest, LlmModelFieldOverrides, LlmModelOverridesView,
   SettingsNamespaceView, SettingsPathOpView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 
@@ -31,6 +31,18 @@ export type ModelDiscoveryOutcome =
   | { readonly kind: 'found'; readonly models: readonly LlmDiscoveredModel[] }
   /** The interrogation was refused, with the Host's own diagnostic. */
   | { readonly kind: 'refused'; readonly message: string }
+
+/** What one read of stored model overrides answered. */
+export type ModelOverridesReadOutcome =
+  | { readonly kind: 'found'; readonly view: LlmModelOverridesView }
+  | { readonly kind: 'refused'; readonly message: string }
+
+/** What one commit of stored model overrides answered. */
+export type ModelOverridesWriteOutcome =
+  | { readonly kind: 'written'; readonly view: LlmModelOverridesView }
+  | { readonly kind: 'conflict'; readonly message: string }
+  | { readonly kind: 'refused'; readonly message: string }
+  | { readonly kind: 'unconfirmed'; readonly message: string }
 
 /** The Host operations the Models page and its cards invoke. */
 export interface ModelsOperations {
@@ -67,6 +79,24 @@ export interface ModelsOperations {
    * @returns the candidates, or the refusal.
    */
   discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest): Promise<ModelDiscoveryOutcome>
+  /**
+   * Read the stored model overrides owned by a provider's namespace store.
+   * @param ns - settings namespace owning the override store.
+   * @returns stored overrides and revision, or the refusal message.
+   */
+  readModelOverrides(ns: string): Promise<ModelOverridesReadOutcome>
+  /**
+   * Replace the stored model overrides for one namespace.
+   * @param ns - settings namespace owning the override store.
+   * @param overrides - complete next override map keyed by model id.
+   * @param expectedRevision - revision the draft was read at.
+   * @returns the commit or failure outcome the editor renders from.
+   */
+  writeModelOverrides(
+    ns: string,
+    overrides: Record<string, LlmModelFieldOverrides>,
+    expectedRevision: number,
+  ): Promise<ModelOverridesWriteOutcome>
 }
 
 /**
@@ -98,6 +128,20 @@ export function createModelsOperations(ctx: ClientContext): ModelsOperations {
       return response.ok
         ? { kind: 'found', models: response.value }
         : { kind: 'refused', message: response.error.message }
+    },
+    readModelOverrides: async (ns) => {
+      const response = await ctx.remote.llm.getModelOverrides(ns)
+      return response.ok
+        ? { kind: 'found', view: response.value }
+        : { kind: 'refused', message: response.error.message }
+    },
+    writeModelOverrides: async (ns, overrides, expectedRevision) => {
+      const response = await ctx.remote.llm.mutateModelOverrides(ns, overrides, expectedRevision)
+      if (response.ok) return { kind: 'written', view: response.value }
+      const { code, message } = response.error
+      if (code === 'llm/model-overrides-conflict') return { kind: 'conflict', message }
+      if (code === 'llm/model-overrides-rejected' || code === 'llm/model-overrides-unsupported') return { kind: 'refused', message }
+      return { kind: 'unconfirmed', message }
     },
   }
 }

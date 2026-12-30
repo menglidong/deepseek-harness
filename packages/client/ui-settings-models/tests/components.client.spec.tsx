@@ -14,7 +14,7 @@ import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/type
 import { Context } from '@deepseek-ai/cordis'
 import { bindSnapshotSelector, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type {
-  CredentialInfo, RemoteResult, SettingsNamespaceView,
+  CredentialInfo, LlmDiscoveredModel, LlmModelOverridesView, RemoteResult, SettingsNamespaceView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
@@ -251,7 +251,11 @@ function scriptedFace(overrides: {
         { provider: 'broken', displayName: 'broken', settingsNs: 'llm-pi-ai', settingsPath: ['nope', 'x'], active: false },
         { provider: 'plain', displayName: 'plain', settingsNs: 'llm-plain', settingsPath: ['profiles', 'plain'], active: false },
       ].map(({ active: _active, ...entry }) => entry)))),
-      discoverModels: vi.fn(() => Promise.resolve(remoteOk([]))),
+      discoverModels: vi.fn((): Promise<RemoteResult<LlmDiscoveredModel[]>> => Promise.resolve(remoteOk<LlmDiscoveredModel[]>([]))),
+      getModelOverrides: vi.fn((): Promise<RemoteResult<LlmModelOverridesView>> =>
+        Promise.resolve(remoteOk<LlmModelOverridesView>({ overrides: {}, revision: 1 }))),
+      mutateModelOverrides: vi.fn((): Promise<RemoteResult<LlmModelOverridesView>> =>
+        Promise.resolve(remoteOk<LlmModelOverridesView>({ overrides: {}, revision: 2 }))),
     },
     settings: {
       describe: vi.fn(() => Promise.resolve(remoteOk({ writable: true, hasDocument: false, namespaces: wireNamespaces() }))),
@@ -3588,16 +3592,24 @@ it('keeps an inherited profile endpoint ahead of dynamic provider configuration'
   expect(input.getAttribute('aria-describedby')).toBeNull()
 })
 
-it('renders the localized account row as signed in without an edit action', async () => {
+it('renders the localized account row as signed in with an override editor', async () => {
   const scripted = scriptedFace({})
+  scripted.face.llm.discoverModels.mockResolvedValue(remoteOk([
+    { id: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash', contextWindow: 1_000_000, maxTokens: 393_216, inputModalities: ['text', 'image'] },
+  ]))
   const { controller } = await mountFace(scripted)
   const row = controller.store.getSnapshot().rows[0]!
   await act(async () => { controller.store.update((state) => {
-    state.rows = [{ ...row, accountAvailable: true, entry: { ...row.entry, provider: 'deepseek-account' } }]
+    state.rows = [{ ...row, adapterNs: 'llm-deepseek-account', accountAvailable: true, entry: { ...row.entry, provider: 'deepseek-account', settingsNs: 'llm-deepseek-account' } }]
   }) })
   const item = screen.getByText(en.deepSeekAccount).closest('li')!
   expect(within(item).getByText(en.accountSignedIn)).toBeTruthy()
+  fireEvent.click(within(item).getByText(en.edit))
+  expect(await within(item).findByText(en.accountModelsHint)).toBeTruthy()
+  expect(await within(item).findByText('deepseek-flash')).toBeTruthy()
   expect(within(item).queryByText(en.edit)).toBeNull()
+  fireEvent.click(within(item).getByRole('button', { name: en.cancel }))
+  expect(within(item).getByText(en.edit)).toBeTruthy()
 })
 
 it.each([es, fr, de, ru, pt])('keeps capacity examples in translated validation messages parseable', (dictionary) => {
