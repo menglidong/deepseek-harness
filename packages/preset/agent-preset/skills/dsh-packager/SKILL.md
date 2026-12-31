@@ -30,6 +30,7 @@ metadata:
 | 唤醒协议 `brand.protocol.scheme` / `name` | **必填**，小写 URI scheme，不能复用 `gaia` | `acme` / `Acme 助手` |
 | 运行时地址 `runtime.origin` | 客户使用的网关 origin（HTTP(S) 纯 origin） | `https://api.acme.com` |
 | 分发模式 `distribution.mode` | `offline` / `public-feed`（需 `feedProjectKey`）/ `self-hosted` | `self-hosted` |
+| 移动端中转 `mobile`（可选） | `relayUrl`（默认 `<runtime.origin>/relay`）、`registerSecret`（与网关 `mobileRelay.registerSecret` 一致，16–512 位可见 ASCII）、`enabled`（默认 `false`，首次落盘后仍由用户在移动插件面板开启） | `{"relayUrl":"https://dsh-gateway.mldong.com/relay","registerSecret":"<网关密钥>","enabled":false}` |
 | 基座版本 `baseVersion` | 当前基座，如 `0.4.0-alpha.1-base.21` | 同左 |
 | 模块勾选 | 第 3 步清单里用户勾选的模块 id | 见 `selection.json` |
 
@@ -55,7 +56,9 @@ metadata:
 - 分发与更新：`offline` 关闭自动更新/策略查询；`public-feed` 必须填写 `distribution.feedProjectKey`（小写字母数字 `_` `-`，1–64 位，如 `acme`），feed 地址为 `<feedOrigin>/dsh-desk/feeds/<feedProjectKey>/<target>/`，策略请求附带 `project_key=<feedProjectKey>`；`self-hosted` 或不填 `feedProjectKey` 仍走 GAIA 旧路径 `/dsh-desk/feeds/<target>/`。
   - 网关现已支持 GAIA 与客户版共用同一 origin（如 `https://dsh-gateway.mldong.com`）：GAIA 上传发布/策略 `project_key` 留空（legacy），客户版上传发布填对应 `project_key` 且 `/admin/policy` 用同一项目键保存强制更新文案；两边 feed、二进制与策略互不串。
   - 仍未部署该共享能力的旧网关只能走 legacy 路径，不能共用 origin；若网关版本未知，先核对 `gateway-contract.md` §8 或用独立 origin。客户版上传到网关 Releases 时必须填 `project_key`，否则会混入 GAIA legacy feed。
-- 当前尚未做图标替换与命令行管理隔离（详见方案文档）：若客户版与 GAIA 同时使用「安装命令行工具」功能，`gaia.cmd` 及对应注册表项可能冲突；普通桌面双击/安装/启动互不影响。
+- 品牌定制度：欢迎页字标与文案、窗口标题、侧栏品牌名已随 `brand.productName` 替换；**应用/托盘/安装程序图标仍为 GAIA 图形**，命令行管理菜单在客户版中隐藏（避免 `gaia.cmd` 冲突与品牌串味）。
+- 工作台/应用中心：`host:desktop-workbenches` 默认连 `https://dsh.mldong.com` 的 GAIA 应用中心，且 `tenantId` 需在平台后端存在对应项目才能完成短时换票；客户尚无专属平台目录时建议不勾选该模块，避免界面出现 GAIA 起步应用。
+- 移动端：`mobile` 配置只预置桌面插件的 `relay.json`（中转地址/注册密钥/默认开关）；客户版与 GAIA 共用同一网关账号模式时可直接兼容现有 GAIA 移动 App，但现有 App 仍为 GAIA 品牌/包名/更新通道，独立客户 App 需另行品牌构建。
 
 ## 2. 初始化项目（仅首次）
 

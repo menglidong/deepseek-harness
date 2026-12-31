@@ -44,6 +44,7 @@ export function buildTenantProfile({
     brand: cfg.brand,
     runtime: cfg.runtime,
     distribution: cfg.distribution,
+    ...(cfg.mobile === undefined ? {} : { mobile: cfg.mobile }),
     plugins: cfg.plugins,
     files,
   }

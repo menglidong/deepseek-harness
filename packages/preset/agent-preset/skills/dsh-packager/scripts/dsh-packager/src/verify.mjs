@@ -169,6 +169,26 @@ function parseDistribution(value) {
   }
 }
 
+function parseMobile(value) {
+  if (value === undefined) return
+  const mobile = record(value, 'mobile')
+  onlyKeys(mobile, ['relayUrl', 'registerSecret', 'enabled'], 'mobile')
+  const relayUrl = requiredString(mobile.relayUrl, 'mobile.relayUrl')
+  let parsed
+  try { parsed = new URL(relayUrl) } catch { throw new Error('desktop tenant: mobile.relayUrl must be an absolute URL') }
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username !== '' || parsed.password !== ''
+    || parsed.pathname.replace(/\/$/u, '') !== '/relay' || parsed.search !== '' || parsed.hash !== '') {
+    throw new Error('desktop tenant: mobile.relayUrl must be an HTTP(S) /relay URL without credentials, query, or fragment')
+  }
+  const secret = optionalString(mobile.registerSecret, 'mobile.registerSecret')
+  if (secret !== undefined && secret !== '' && !/^[\x21-\x7e]{16,512}$/u.test(secret)) {
+    throw new Error('desktop tenant: mobile.registerSecret must be 16-512 visible ASCII characters')
+  }
+  if (mobile.enabled !== undefined && typeof mobile.enabled !== 'boolean') {
+    throw new Error('desktop tenant: mobile.enabled must be a boolean')
+  }
+}
+
 function parsePlugins(value) {
   if (value === undefined) return
   const plugins = record(value, 'plugins')
@@ -407,7 +427,7 @@ function sha256HexUtf8(text) {
 
 function parseManifest(root, baseVersion) {
   record(root, 'tenant-profile.json')
-  onlyKeys(root, ['schemaVersion', 'projectKey', 'tenantId', 'projectNo', 'configVersion', 'configHash', 'baseCompatRange', 'brand', 'runtime', 'distribution', 'plugins', 'files'], 'tenant-profile.json')
+  onlyKeys(root, ['schemaVersion', 'projectKey', 'tenantId', 'projectNo', 'configVersion', 'configHash', 'baseCompatRange', 'brand', 'runtime', 'distribution', 'mobile', 'plugins', 'files'], 'tenant-profile.json')
   if (root.schemaVersion !== 1) throw new Error('desktop tenant: schemaVersion must be 1')
   const projectKey = requiredString(root.projectKey, 'projectKey')
   if (!PROJECT_KEY_RE.test(projectKey)) throw new Error('desktop tenant: projectKey is invalid')
@@ -427,6 +447,7 @@ function parseManifest(root, baseVersion) {
   parseBrand(root.brand)
   parseRuntime(root.runtime)
   parseDistribution(root.distribution)
+  parseMobile(root.mobile)
   parsePlugins(root.plugins)
   const files = parseFiles(root.files)
   return {

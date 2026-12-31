@@ -150,6 +150,19 @@ function normalizeBaseURL(raw, origin) {
   return `${origin}/anthropic`
 }
 
+function normalizeMobileRelayUrl(raw, origin) {
+  const trimmed = raw.trim()
+  if (trimmed === '') return `${origin}/relay`
+  const parsed = parseURLish(trimmed)
+  if (!parsed) throw new Error('mobile.relayUrl 不是合法URL')
+  if (!isHTTPOrHTTPS(parsed)) throw new Error('mobile.relayUrl 仅支持 http/https')
+  if (parsed.hasQuery || parsed.hasFragment || parsed.hasUser) {
+    throw new Error('mobile.relayUrl 不能包含凭证/查询/片段')
+  }
+  if (parsed.path.replace(/\/$/u, '') !== '/relay') throw new Error('mobile.relayUrl 路径必须为 /relay')
+  return `${parsed.schemeLower}://${parsed.hostLower}/relay`
+}
+
 function validChannel(channel) {
   return channel === 'stable' || channel === 'nightly' || channel === 'develop'
 }
@@ -330,6 +343,22 @@ export function normalizeAndValidate(input) {
   if (feedOrigin !== '') distribution.feedOrigin = feedOrigin
   distribution.policy = policy
 
+  // ---- mobile (optional desktop mobile-plugin relay bootstrap) ----
+  let mobile
+  if (input.mobile !== undefined && input.mobile !== null) {
+    const mobileIn = objField(input.mobile, 'ProjectConfig.mobile')
+    const relayUrlRaw = strField(mobileIn.relayUrl, 'MobileConfig.relayUrl')
+    const registerSecret = strField(mobileIn.registerSecret, 'MobileConfig.registerSecret')
+    const enabledIn = optBool(mobileIn.enabled, 'MobileConfig.enabled')
+    const relayUrl = normalizeMobileRelayUrl(relayUrlRaw, origin)
+    if (registerSecret !== '' && !/^[\x21-\x7e]{16,512}$/u.test(registerSecret)) {
+      throw new Error('mobile.registerSecret 格式非法（16-512 位可见 ASCII 字符）')
+    }
+    mobile = { relayUrl }
+    if (registerSecret !== '') mobile.registerSecret = registerSecret
+    mobile.enabled = boolValue(enabledIn, false)
+  }
+
   // ---- plugins ----
   const pluginsIn = objField(input.plugins, 'ProjectConfig.plugins')
   let pluginsMode = strField(pluginsIn.mode, 'PluginsConfig.mode')
@@ -388,11 +417,15 @@ export function normalizeAndValidate(input) {
   }
   if (signingRaw !== undefined && signingRaw !== null) build.signing = signingRaw
 
-  return {
+  const normalized = {
     schemaVersion: 1,
     brand,
     runtime,
     distribution,
+  }
+  if (mobile !== undefined) normalized.mobile = mobile
+  return {
+    ...normalized,
     plugins,
     packaging,
     build,
