@@ -61,12 +61,13 @@ kind: "package-reference"
 
 ### 调整压缩开始的时机
 
-所有设置都可选。设上下文窗口为 `W`、生效请求输出上限为 `O`、余量为 `B`，默认触发阈值为 `floor(min(W × 0.8, W − O − B))`，其中 `B = 65,536` tokens。检查点引用的近期对话最多为 `min(32,768, floor(W × 0.16))` tokens；设置 `retainTail: true` 后，改为把最新的、占 `W − O` 16% 的消息作为原始消息保留在检查点之后。下表列出全部设置；生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-basic)还包含字段类型。
+所有设置都可选。设上下文窗口为 `W`、生效请求输出上限为 `O`、余量为 `B`，默认触发阈值为 `floor(min(W × 0.8, W − O − B))`，其中 `B = 65,536` tokens；`O` 由适配器补上默认值时，预留最多为 `completionReserveCapTokens`。检查点引用的近期对话最多为 `min(32,768, floor(W × 0.16))` tokens；设置 `retainTail: true` 后，改为把最新的、占 `W − O` 16% 的消息作为原始消息保留在检查点之后。下表列出全部设置；生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-basic)还包含字段类型。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `thresholdRatio` | `0.8` | 用于 `floor(min(W × thresholdRatio, W − O − headroomTokens))` 的窗口比例。 |
 | `headroomTokens` | `65536` | 路由请求输出预留之外的额外压力余量；必须为非负整数。 |
+| `completionReserveCapTokens` | `65536` | 请求的输出上限由适配器补上时，`O` 的预留上限；正整数，作用于服务全局，因此 `modelPolicies` 条目不接受它。调用方为某次请求亲自设置的 `maxTokens` 全额预留。发给提供方的上限不变。 |
 | `retainTail` | `false` | 压缩后近期对话的保留形式：`false` 把最新的消息与工具调用以文本形式记录在检查点中；`true` 把最新的消息作为原始消息保留在检查点之后，并且不引用对话。 |
 | `retainRatio` | `0.16` | 设置 `retainTail` 后：保留在检查点之后的消息，以 `W − O` 的一部分表示；与 `retainTokens` 互斥。 |
 | `retainTokens` | — | 设置 `retainTail` 后：保留消息的绝对预算；与 `retainRatio` 互斥，并且必须低于已解析阈值。`0` 表示不保留。 |
@@ -170,7 +171,7 @@ kind: "package-reference"
 
 ### 配置解析
 
-`resolveConfig` 验证并分离默认值，`resolveTargetPolicy` 合并精确的提供方／模型覆盖，`resolveCompactSpec` 要求显式传入适配器容量与路由请求的输出预留，以解析触发阈值，并按保留形式解析引用对话上限或尾部预算。预留取自生效信封的 `maxTokens`，否则回退到适配器默认值，再回退到零。策略解析绝不咨询模型发现（`listModels()`）；容量来自持久路由，切换模型时则来自拟使用的目标。
+`resolveConfig` 验证并分离默认值，`resolveTargetPolicy` 合并精确的提供方／模型覆盖，`resolveCompactSpec` 要求显式传入适配器容量与路由请求的输出预留，以解析触发阈值，并按保留形式解析引用对话上限或尾部预算。预留取自生效信封的 `maxTokens`，否则回退到适配器默认值（最多预留 `completionReserveCapTokens`），再回退到零。策略解析绝不咨询模型发现（`listModels()`）；容量来自持久路由，切换模型时则来自拟使用的目标。
 
 ### 源码地图
 

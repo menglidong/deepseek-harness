@@ -81,10 +81,22 @@ function routedTarget(session: Session): SummaryRoute | undefined {
  * Output tokens the routed request reserves, which the provider charges to the
  * same window as the prompt. The effective envelope's own cap wins; otherwise
  * the adapter's per-request default, which the adapter materializes when that
- * envelope omits one. No declared cap means no reservation.
+ * envelope omits one. No declared cap means no reservation. The default the
+ * adapter materializes is capped at `completionReserveCapTokens`; a cap the
+ * caller set for the request reserves in full.
+ * @param header - durable or proposed request envelope whose cap the reservation follows.
+ * @param defaultMaxTokens - adapter-declared per-request default for the routed model.
+ * @param completionReserveCapTokens - reservation ceiling for an adapter-materialized default.
+ * @returns the non-negative output reservation for one routed request.
  */
-function reservedCompletionTokens(header: EpochHeader, defaultMaxTokens: number | undefined): number {
-  return header.config.maxTokens ?? defaultMaxTokens ?? 0
+function reservedCompletionTokens(
+  header: EpochHeader,
+  defaultMaxTokens: number | undefined,
+  completionReserveCapTokens: number,
+): number {
+  const raw = header.config.maxTokens ?? defaultMaxTokens ?? 0
+  if (header.adapterDefaults?.maxTokens === true) return Math.min(raw, completionReserveCapTokens)
+  return raw
 }
 
 /**
@@ -148,6 +160,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     ...policySchemas,
     modelPolicies: z.array(modelPolicy),
     auto: z.boolean(),
+    completionReserveCapTokens: z.number().step(1).min(1),
   })
 
   /** Resolved and validated compaction configuration. */
@@ -440,7 +453,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     const spec = resolveCompactSpec(
       policy,
       info.context.contextWindow,
-      reservedCompletionTokens(header, info.defaultMaxTokens),
+      reservedCompletionTokens(header, info.defaultMaxTokens, this.config.completionReserveCapTokens),
     )
     if (measurement.totalTokens < spec.thresholdTokens) return null
 

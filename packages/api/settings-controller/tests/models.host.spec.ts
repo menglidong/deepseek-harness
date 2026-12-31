@@ -17,6 +17,7 @@ class CatalogAdapter extends LlmAdapter {
     private readonly models: readonly LlmModelInfo[] | Error,
     private readonly reasoning?: LlmModelReasoningInfo,
     private readonly exactError?: Error,
+    private readonly capacity?: Pick<LlmResolvedModelInfo, 'context' | 'defaultMaxTokens'>,
   ) {
     super()
   }
@@ -34,6 +35,7 @@ class CatalogAdapter extends LlmAdapter {
     return Promise.resolve({
       provider, id: model, name: model,
       ...this.reasoning === undefined ? {} : { reasoning: this.reasoning },
+      ...this.capacity === undefined ? {} : this.capacity,
     })
   }
 
@@ -196,6 +198,24 @@ describe('models catalog', () => {
       expect(catalog.failures).toEqual([
         { id: 'string-failure', name: 'String Failure', message: 'string catalog failure' },
       ])
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('projects the resolved context window and adapter output cap onto entries', async () => {
+    const { ctx, models } = await boot()
+    ctx.llm.registerAdapter(['sized'], new CatalogAdapter('Sized', [
+      { provider: 'sized', id: 'long-context', name: 'Long Context' },
+    ], undefined, undefined, { context: { contextWindow: 1_048_576 }, defaultMaxTokens: 65_536 }))
+    ctx.llm.registerAdapter(['unsized'], new CatalogAdapter('Unsized', [
+      { provider: 'unsized', id: 'opaque', name: 'Opaque' },
+    ]))
+    try {
+      const catalog = await models.catalog()
+      expect(catalog.groups.find(group => group.id === 'sized')!.models).toEqual([
+        { id: 'long-context', name: 'Long Context', contextWindow: 1_048_576, defaultMaxTokens: 65_536 },
+      ])
+      const opaque = catalog.groups.find(group => group.id === 'unsized')!.models[0]
+      expect(opaque).toEqual({ id: 'opaque', name: 'Opaque' })
     } finally { await ctx.fiber.dispose() }
   })
 })

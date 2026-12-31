@@ -366,8 +366,18 @@ describe('compact configuration and defaults', () => {
       maxOverflowRetries: 1,
       modelPolicies: [],
       auto: true,
+      completionReserveCapTokens: 65_536,
     })
     expect(Object.isFrozen(resolved)).toBe(true)
+  })
+
+  it('resolves the completion reservation cap as a service-wide default', () => {
+    const target = { provider: MODEL, model: MODEL }
+
+    expect(resolveConfig({ completionReserveCapTokens: 8_192 }).completionReserveCapTokens).toBe(8_192)
+    expect(resolveTargetPolicy(resolveConfig({ completionReserveCapTokens: 8_192 }), target))
+      .not.toHaveProperty('completionReserveCapTokens')
+    expect(resolveConfig({ completionReserveCapTokens: 1_048_576 }).completionReserveCapTokens).toBe(1_048_576)
   })
 
   it('defaults summary generation to headroom and preserves explicit caps', () => {
@@ -811,6 +821,14 @@ describe('compact configuration and defaults', () => {
       [{ quoteTokens: 0.5 }, /quoteTokens.*non-negative integer/],
       [{ quoteBeforeSummary: 'yes' }, /BasicCompactionConfig\.quoteBeforeSummary \(yes\) must be a boolean/],
       [{ includeFailedToolCalls: 1 }, /BasicCompactionConfig\.includeFailedToolCalls \(1\) must be a boolean/],
+      [{ completionReserveCapTokens: 0 }, /completionReserveCapTokens \(0\) must be a positive integer/],
+      [{ completionReserveCapTokens: -1 }, /completionReserveCapTokens \(-1\) must be a positive integer/],
+      [{ completionReserveCapTokens: 1.5 }, /completionReserveCapTokens \(1\.5\) must be a positive integer/],
+      [{ completionReserveCapTokens: '65536' }, /completionReserveCapTokens \(65536\) must be a positive integer/],
+      [
+        { modelPolicies: [{ provider: MODEL, model: MODEL, completionReserveCapTokens: 1_024 }] },
+        /modelPolicies\[0\]: unknown key "completionReserveCapTokens"/,
+      ],
       [{ modelPolicies: {} }, /modelPolicies must be an array/],
       [{ modelPolicies: [1] }, /modelPolicies\[0\] must be an object/],
       [{ modelPolicies: [null] }, /modelPolicies\[0\] must be an object/],
@@ -1106,6 +1124,86 @@ describe('pressure measurement and retention', () => {
     }))
 
     await expect(compactIfNeeded(compact, session)).resolves.not.toBeNull()
+  })
+
+  it('caps the pressure reservation of an adapter-defaulted output cap', async () => {
+    const pressureCase = async (completionReserveCapTokens: number) => {
+      const ctx = createContext(1_000)
+      const compact = service({ auto: false, thresholdRatio: 0.8, quoteRatio: 0.1, completionReserveCapTokens }, ctx)
+      const session = await conversation(ctx, 4)
+      const measured = ctx.tokenMeter.measure(session).totalTokens
+      expect(measured).toBeLessThan(800)
+      // The adapter default reserves the window down to one token below the measured history.
+      const defaultMaxTokens = 1_000 - measured + 1
+      vi.spyOn(ctx.llm, 'resolveModelInfo').mockResolvedValue({
+        provider: MODEL,
+        id: MODEL,
+        name: MODEL,
+        context: { contextWindow: 1_000 },
+        defaultMaxTokens,
+      })
+      session.append('request/header', {
+        header: {
+          config: { provider: MODEL, model: MODEL, maxTokens: defaultMaxTokens },
+          adapterDefaults: { maxTokens: true },
+        },
+        reason: 'change',
+      })
+      return { compact, session }
+    }
+
+    // Capped at 100, the reservation leaves the trigger at 80% of the window, above the history.
+    const capped = await pressureCase(100)
+    await expect(compactIfNeeded(capped.compact, capped.session)).resolves.toBeNull()
+
+    // A cap at or above the adapter default reserves it whole, putting the trigger below the history.
+    const uncapped = await pressureCase(1_000)
+    await expect(compactIfNeeded(uncapped.compact, uncapped.session)).resolves.not.toBeNull()
+  })
+
+  it('reserves a caller-set output cap in full above the completion reservation cap', async () => {
+    const ctx = createContext(1_000)
+    const compact = service({ auto: false, thresholdRatio: 0.8, quoteRatio: 0.1, completionReserveCapTokens: 100 }, ctx)
+    const session = await conversation(ctx, 4)
+    const measured = ctx.tokenMeter.measure(session).totalTokens
+    expect(measured).toBeLessThan(800)
+    const requestedMaxTokens = 1_000 - measured + 1
+    vi.spyOn(ctx.llm, 'resolveModelInfo').mockResolvedValue({
+      provider: MODEL,
+      id: MODEL,
+      name: MODEL,
+      context: { contextWindow: 1_000 },
+      defaultMaxTokens: 100,
+    })
+    session.append('request/header', {
+      header: { config: { provider: MODEL, model: MODEL, maxTokens: requestedMaxTokens } },
+      reason: 'change',
+    })
+
+    await expect(compactIfNeeded(compact, session)).resolves.not.toBeNull()
+  })
+
+  it('still rejects a capped reservation that leaves no pressure budget', async () => {
+    const ctx = createContext(1_000)
+    const compact = service({ auto: false, headroomTokens: 900, completionReserveCapTokens: 100 }, ctx)
+    const session = await conversation(ctx, 4)
+    vi.spyOn(ctx.llm, 'resolveModelInfo').mockResolvedValue({
+      provider: MODEL,
+      id: MODEL,
+      name: MODEL,
+      context: { contextWindow: 1_000 },
+      defaultMaxTokens: 1_500,
+    })
+    session.append('request/header', {
+      header: {
+        config: { provider: MODEL, model: MODEL, maxTokens: 1_500 },
+        adapterDefaults: { maxTokens: true },
+      },
+      reason: 'change',
+    })
+
+    await expect(compactIfNeeded(compact, session)).rejects
+      .toThrow(/reserves 100 completion tokens and 900 headroom tokens of its 1000-token context window/)
   })
 
   it('requires capacity only for proactive pressure, not provider-confirmed overflow', async () => {

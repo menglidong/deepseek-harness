@@ -29,6 +29,9 @@ const DEFAULT_QUOTE_RATIO = 0.16
 /** Default absolute cap on that dialogue for every routed model. */
 const DEFAULT_QUOTE_TOKENS = 32_768
 
+/** Default ceiling on the pressure reservation taken from an adapter-defaulted output cap. */
+const DEFAULT_COMPLETION_RESERVE_CAP_TOKENS = 65_536
+
 const DEFAULT_MIN_SUMMARY_TOKENS = 16_384
 const DEFAULT_SUMMARY_TOOL_RESULT_LIMITS = { thresholdChars: 2048, headChars: 1536, tailChars: 448 }
 
@@ -67,6 +70,7 @@ const BASIC_COMPACT_CONFIG_KEYS: ReadonlySet<string> = new Set([
   ...POLICY_CONFIG_KEYS,
   'modelPolicies',
   'auto',
+  'completionReserveCapTokens',
 ])
 
 /** Complete exact-target override key set. */
@@ -102,6 +106,8 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   const headroomTokens = config.headroomTokens ?? 65_536
   const maxTokens = config.maxTokens ?? headroomTokens
   assertPositiveInteger('BasicCompactionConfig.maxTokens (explicit or from headroomTokens)', maxTokens)
+  const completionReserveCapTokens = config.completionReserveCapTokens ?? DEFAULT_COMPLETION_RESERVE_CAP_TOKENS
+  assertPositiveInteger('BasicCompactionConfig.completionReserveCapTokens', completionReserveCapTokens)
   const thresholdRatio = config.thresholdRatio ?? DEFAULT_THRESHOLD_RATIO
   const retainTail = config.retainTail ?? false
   const retention = resolveRetention(config, { retainRatio: DEFAULT_RETAIN_RATIO })
@@ -158,6 +164,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
     maxOverflowRetries: config.maxOverflowRetries ?? 1,
     modelPolicies,
     auto: config.auto ?? true,
+    completionReserveCapTokens,
   })
 }
 

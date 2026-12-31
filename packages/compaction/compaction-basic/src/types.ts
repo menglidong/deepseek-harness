@@ -95,6 +95,12 @@ export interface BasicCompactionConfig extends CompactionPolicyConfig {
   modelPolicies?: ModelCompactPolicyConfig[]
   /** Enable automatic step-boundary pressure and overflow-recovery listeners. Defaults to `true`. */
   auto?: boolean
+  /**
+   * Ceiling on the pressure reservation taken from an adapter-defaulted output cap; positive integer; defaults to
+   * `65536`. A `maxTokens` the caller set for one request reserves in full and is never capped. Service-wide, so
+   * exact-target overrides do not accept it.
+   */
+  completionReserveCapTokens?: number
 }
 
 /** Exactly one validated retention form. */
@@ -125,6 +131,7 @@ interface ResolvedPolicyFields {
 export type ResolvedConfig = ResolvedPolicyFields & ResolvedRetention & {
   readonly modelPolicies: readonly Readonly<ModelCompactPolicyConfig>[]
   readonly auto: boolean
+  readonly completionReserveCapTokens: number
 }
 
 /** Fully merged policy for one routed conversation target, before capacity scaling. */

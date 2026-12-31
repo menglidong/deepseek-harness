@@ -61,12 +61,13 @@ You can verify success by watching the conversation continue past the point wher
 
 ### Tuning when condensation starts
 
-All settings are optional. With context window `W`, effective request output cap `O`, and headroom `B`, the default trigger is `floor(min(W × 0.8, W − O − B))`, where `B = 65,536` tokens. A checkpoint quotes recent dialogue up to `min(32,768, floor(W × 0.16))` tokens; with `retainTail: true` the newest 16% of `W − O` instead stays after the checkpoint as original messages. The table below lists every setting; the generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-compaction-basic) also includes their types.
+All settings are optional. With context window `W`, effective request output cap `O`, and headroom `B`, the default trigger is `floor(min(W × 0.8, W − O − B))`, where `B = 65,536` tokens and an `O` the adapter materialized reserves at most `completionReserveCapTokens`. A checkpoint quotes recent dialogue up to `min(32,768, floor(W × 0.16))` tokens; with `retainTail: true` the newest 16% of `W − O` instead stays after the checkpoint as original messages. The table below lists every setting; the generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-compaction-basic) also includes their types.
 
 | Field | Default | Meaning |
 |---|---|---|
 | `thresholdRatio` | `0.8` | Window fraction used in `floor(min(W × thresholdRatio, W − O − headroomTokens))`. |
 | `headroomTokens` | `65536` | Additional pressure headroom beyond the routed output reservation; a non-negative integer. |
+| `completionReserveCapTokens` | `65536` | Ceiling on `O` when the adapter materialized the request's output cap; a positive integer, service-wide, so `modelPolicies` entries reject it. A `maxTokens` the caller set for one request reserves in full. The cap sent to the provider is unchanged. |
 | `retainTail` | `false` | Form recent conversation takes after a compaction: `false` records the newest messages and tool calls in the checkpoint as text; `true` keeps the newest messages after the checkpoint as original messages and quotes nothing. |
 | `retainRatio` | `0.16` | Under `retainTail`: messages kept after the checkpoint, as a fraction of `W − O`; mutually exclusive with `retainTokens`. |
 | `retainTokens` | — | Under `retainTail`: absolute budget of the kept messages; mutually exclusive with `retainRatio` and must be below the resolved threshold. `0` keeps none. |
@@ -170,7 +171,7 @@ The transaction checks that the whole surface (automatic calls) or selected rang
 
 ### Config resolution
 
-`resolveConfig` validates and detaches defaults, `resolveTargetPolicy` merges exact provider/model overrides, and `resolveCompactSpec` requires explicit adapter capacity and routed output reservation to resolve the trigger and, by retention form, the quoted-dialogue cap or the tail budget. The effective envelope’s `maxTokens` supplies that reservation, falling back to the adapter default and then zero. Model discovery (`listModels()`) is never consulted for policy; capacity comes from the durable route or the proposed destination during a model switch.
+`resolveConfig` validates and detaches defaults, `resolveTargetPolicy` merges exact provider/model overrides, and `resolveCompactSpec` requires explicit adapter capacity and routed output reservation to resolve the trigger and, by retention form, the quoted-dialogue cap or the tail budget. The effective envelope’s `maxTokens` supplies that reservation, falling back to the adapter default capped at `completionReserveCapTokens` and then zero. Model discovery (`listModels()`) is never consulted for policy; capacity comes from the durable route or the proposed destination during a model switch.
 
 ### Source map
 
