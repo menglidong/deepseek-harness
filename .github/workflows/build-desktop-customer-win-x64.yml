@@ -1,0 +1,320 @@
+# Build a customer-branded unsigned Windows x64 installer from a signed build
+# request manifest uploaded to Qiniu by the local dsh-packager (`cloud-build`).
+#
+# The workflow always runs the default branch (`master`): no per-customer branch
+# or commit input. Dispatch inputs are only the Qiniu request id and its sha256;
+# customer brand, origin, module selection and the signed bundle live inside the
+# request.json downloaded from Qiniu. Signing stays on the operator's machine.
+#
+# Usage:
+#   gh workflow run build-desktop-customer-win-x64.yml \
+#     -f request_id=<...> -f request_sha256=<...>
+name: Build customer desktop installer (win-x64 unsigned)
+
+run-name: DSH customer build ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: 'Build request id (Qiniu path dsh-build-requests/<request_id>/request.json)'
+        type: string
+        required: true
+      request_sha256:
+        description: 'SHA-256 hex digest of request.json (integrity pin)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dsh-customer-${{ inputs.request_id }}
+  cancel-in-progress: false
+
+env:
+  PRIMARY_NODE_VERSION: '24'
+  DSH_TELEMETRY_DISABLED: '1'
+  CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+
+jobs:
+  build:
+    name: customer win-x64 unsigned installer
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          clean: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          package-manager-cache: false
+
+      - uses: actions/setup-dotnet@v5.4.0
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download customer build request
+        shell: pwsh
+        env:
+          REQUEST_ID: ${{ inputs.request_id }}
+          REQUEST_SHA256: ${{ inputs.request_sha256 }}
+          CDN_HOST: ${{ secrets.CDN_HOST }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $requestId = $env:REQUEST_ID.Trim()
+          $expected = $env:REQUEST_SHA256.Trim().ToLowerInvariant()
+          if ($requestId -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$') { throw "invalid request_id: $requestId" }
+          if ($expected -notmatch '^[a-f0-9]{64}$') { throw 'invalid request_sha256' }
+          $cdn = $env:CDN_HOST.Trim()
+          while ($cdn -match '^[a-zA-Z][a-zA-Z0-9+.-]*://') { $cdn = ($cdn -replace '^[a-zA-Z][a-zA-Z0-9+.-]*://', '').Trim() }
+          $cdn = $cdn.TrimEnd('/').Trim()
+          if ([string]::IsNullOrWhiteSpace($cdn) -or $cdn -match '[/\s]') { throw 'CDN_HOST secret is empty or invalid' }
+          $url = "https://$cdn/dsh-build-requests/$requestId/request.json?t=${{ github.run_id }}-${{ github.run_attempt }}"
+          $out = Join-Path $env:RUNNER_TEMP 'request.json'
+          Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing -MaximumRedirection 5
+          $size = (Get-Item -LiteralPath $out).Length
+          if ($size -gt 262144) { throw "request.json too large: $size bytes" }
+          $actual = (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "request.json sha256 mismatch: expected=$expected actual=$actual" }
+          Write-Host "request.json downloaded: size=$size sha256=$actual"
+
+      - name: Configure pnpm store path
+        shell: pwsh
+        run: |
+          $storeRoot = Join-Path $env:USERPROFILE '.local\share\pnpm\store'
+          $env:PNPM_CONFIG_STORE_DIR = $storeRoot
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "PNPM_CONFIG_STORE_DIR=$storeRoot"
+
+      - name: Install (immutable)
+        shell: pwsh
+        run: |
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { throw 'pnpm install failed' }
+
+      - name: Verify customer build request
+        shell: pwsh
+        env:
+          REQUEST_SHA256: ${{ inputs.request_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $request = Join-Path $env:RUNNER_TEMP 'request.json'
+          $bundleOut = Join-Path $env:RUNNER_TEMP 'customer-bundle.json'
+          pnpm exec tsx apps/desktop/scripts/verify-customer-build-request.ts --request $request --expected-sha256 $env:REQUEST_SHA256 --bundle-out $bundleOut --github-env $env:GITHUB_ENV --github-output $env:GITHUB_OUTPUT
+          if ($LASTEXITCODE -ne 0) { throw 'customer build request verification failed' }
+
+      - name: Build native system (TypeScript)
+        shell: pwsh
+        run: |
+          pnpm --dir native/system run build:ts
+          if ($LASTEXITCODE -ne 0) { throw 'native system build failed' }
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            apps/desktop/.desktop-build/downloads
+            apps/desktop/.desktop-build/pnpm-store
+            ${{ runner.temp }}/electron-builder-cache
+          key: windows-node-${{ env.PRIMARY_NODE_VERSION }}-desktop-package-${{ hashFiles('pnpm-lock.yaml', 'apps/desktop/package.json', 'scripts/primary-runtime/lock.json') }}
+          restore-keys: |
+            windows-node-${{ env.PRIMARY_NODE_VERSION }}-desktop-package-
+
+      - name: Probe LibreOffice engine on runner
+        shell: pwsh
+        run: |
+          $probeDir = Join-Path $env:RUNNER_TEMP 'lo-probe'
+          New-Item -ItemType Directory -Force $probeDir | Out-Null
+          $kitDir = Get-ChildItem (Join-Path $env:GITHUB_WORKSPACE 'node_modules\.pnpm') -Directory -Filter '@deepseek-ai+libreoffice-kit@*' |
+            Sort-Object Name -Descending | Select-Object -First 1
+          if ($kitDir -eq $null) { throw 'lo-probe: libreoffice-kit not found in pnpm store' }
+          $cli = Join-Path $kitDir.FullName 'node_modules\@deepseek-ai\libreoffice-kit\lib\cli.js'
+          $sample = Join-Path $env:GITHUB_WORKSPACE 'packages\bundle\web-app\tests\fixtures\document-conversion.docx'
+          $out = Join-Path $probeDir 'probe.pdf'
+          $result = & node $cli convert --input $sample --output $out 2>&1 | Out-String
+          "lo-probe result: $result"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $out)) {
+            "=== lo-probe diagnostics ==="
+            "whoami: $(whoami)"
+            "USERPROFILE: $env:USERPROFILE"
+            "TEMP: $env:TEMP"
+            "PATH head: $($env:PATH.Split(';')[0..5] -join ' | ')"
+            "fonts: $((Get-ChildItem 'C:\Windows\Fonts' -Include '*.ttf','*.otf' -ErrorAction SilentlyContinue | Measure-Object).Count) ttf/otf files"
+            "defender: $((Get-Service WinDefend -ErrorAction SilentlyContinue).Status)"
+            "kit engine: $(Get-ChildItem (Join-Path $kitDir.FullName 'node_modules\@deepseek-ai') -Directory -Filter 'libreoffice-kit-*' | Select-Object -ExpandProperty Name -Join ', ')"
+            exit 1
+          }
+          "lo-probe: PDF produced $((Get-Item $out).Length) bytes"
+
+      - name: Write customer release settings
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $appId = $env:APP_ID
+          $cdn = $env:CDN_HOST
+          if ([string]::IsNullOrWhiteSpace($appId)) { throw 'APP_ID missing from verified request' }
+          if ([string]::IsNullOrWhiteSpace($cdn)) { throw 'CDN_HOST missing from verified request' }
+          $settings = @(
+            "DSH_DESKTOP_APP_ID=$appId",
+            'DSH_DESKTOP_AUTO_UPDATE_ENV=production',
+            'DSH_DESKTOP_UNSIGNED_UPDATE_FEED=1',
+            "DOWNLOAD_PROD_ORIGIN=https://$cdn",
+            'DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN=https://harness-test.deepseek.com',
+            "DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN=https://$cdn"
+          )
+          Set-Content -LiteralPath 'apps/desktop/.env.windows' -Value $settings -Encoding utf8
+          Write-Host '--- .env.windows (origins only, no secrets) ---'
+          Get-Content 'apps/desktop/.env.windows'
+
+      - name: Apply packager skill selection
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $skillDir = 'packages/preset/agent-preset/skills/dsh-packager'
+          if ($env:EMBED_PACKAGER -eq 'true') {
+            if (-not (Test-Path (Join-Path $skillDir 'SKILL.md'))) { throw 'packager skill missing from checkout' }
+            Write-Host 'packager skill embedded: yes'
+          } else {
+            if (Test-Path $skillDir) { Remove-Item -Recurse -Force $skillDir }
+            Write-Host 'packager skill embedded: no (removed from checkout before packaging)'
+          }
+
+      - name: Package unsigned Windows installer
+        id: package_unsigned
+        shell: pwsh
+        env:
+          ELECTRON_BUILDER_CACHE: ${{ runner.temp }}/electron-builder-cache
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:DSH_PLATFORM_BUILD_VERSION = $env:BUILD_VERSION
+          $env:DSH_DESKTOP_ALLOW_PLATFORM_VERSION = '1'
+          $env:DSH_TENANT_PUBLIC_KEYS = $env:PUBLIC_KEYS_JSON
+          $env:DSH_TENANT_PROFILE_B64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $env:RUNNER_TEMP 'customer-bundle.json')))
+          $env:DSH_TELEMETRY_DISABLED = '1'
+          $env:DSH_DESKTOP_UPDATE_CHANNEL = $env:UPDATE_CHANNEL
+          $env:CL = '/D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS'
+          pnpm run package:desktop:win:x64:unsigned -- --build-version $env:BUILD_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'desktop packaging failed' }
+
+      - name: Verify packaged shell closure (asar imports)
+        if: steps.package_unsigned.outcome == 'success'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $unpacked = Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\.desktop-build\targets\win-x64\unsigned-artifacts\win-unpacked'
+          node (Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\scripts\verify-asar-closure.mjs') $unpacked
+          if ($LASTEXITCODE -ne 0) { throw 'asar closure verification failed' }
+
+      - name: Verify packaged customer artifacts
+        if: steps.package_unsigned.outcome == 'success'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $unpacked = Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\.desktop-build\targets\win-x64\unsigned-artifacts\win-unpacked'
+          $bundle = Join-Path $env:RUNNER_TEMP 'customer-bundle.json'
+          pnpm exec tsx apps/desktop/scripts/verify-customer-artifacts.ts --unpacked $unpacked --bundle $bundle --key-id $env:KEY_ID --embed-packager $env:EMBED_PACKAGER
+          if ($LASTEXITCODE -ne 0) { throw 'customer artifact verification failed' }
+
+      - name: Stage customer artifacts
+        if: steps.package_unsigned.outcome == 'success'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\.desktop-build\targets\win-x64\unsigned-artifacts'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\.desktop-build\dsh-customer\out'
+          if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $patterns = @('*.exe', '*.blockmap', '*.yml', '*.yaml', '*.json', '*.txt', '*.sha256', '*.sha512')
+          $files = @(Get-ChildItem -LiteralPath $source -File | Where-Object {
+            $name = $_.Name
+            ($patterns | Where-Object { $name -like $_ }).Count -gt 0
+          } | Sort-Object Name)
+          if ($files.Count -eq 0) { throw "no top-level artifacts found under $source" }
+          $report = [ordered]@{
+            schemaVersion = 1
+            source = 'dsh-customer-build'
+            requestId = $env:REQUEST_ID
+            customerCode = $env:CUSTOMER_CODE
+            buildVersion = $env:BUILD_VERSION
+            dshVersion = $env:PRODUCT_VERSION
+            configHash = $env:CONFIG_HASH
+            payloadSha256 = $env:PAYLOAD_SHA256
+            bundleSha256 = $env:BUNDLE_SHA256
+            keyId = $env:KEY_ID
+            embedPackager = ($env:EMBED_PACKAGER -eq 'true')
+            enabledBundles = (ConvertFrom-Json $env:ENABLED_BUNDLES_JSON)
+            disabledHostRows = (ConvertFrom-Json $env:DISABLED_HOST_ROWS_JSON)
+            sourceCommit = $env:GITHUB_SHA
+            workflowRef = $env:GITHUB_WORKFLOW_REF
+            runner = $env:RUNNER_NAME
+            generatedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+            artifacts = @()
+          }
+          $lines = New-Object System.Collections.Generic.List[string]
+          foreach ($file in $files) {
+            Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $out $file.Name)
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $lines.Add("$hash  $($file.Name)")
+            $report.artifacts += [ordered]@{ filename = $file.Name; size = $file.Length; sha256 = $hash }
+          }
+          $reportPath = Join-Path $out 'dsh-customer-build-report.json'
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [System.IO.File]::WriteAllText($reportPath, ($report | ConvertTo-Json -Depth 6) + "`n", $utf8NoBom)
+          $reportHash = (Get-FileHash -LiteralPath $reportPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $lines.Add("$reportHash  dsh-customer-build-report.json")
+          $checksumPath = Join-Path $out 'checksums.txt'
+          [System.IO.File]::WriteAllText($checksumPath, ($lines -join "`n") + "`n", $utf8NoBom)
+          Get-ChildItem -LiteralPath $out -File | Sort-Object Name | Format-Table Name, Length -AutoSize | Out-String -Width 4096 | Write-Host
+          $summary = @(
+            "## DSH 客户构建 $env:BUILD_VERSION",
+            '',
+            "- requestId: ``$env:REQUEST_ID``",
+            "- customerCode: ``$env:CUSTOMER_CODE``",
+            "- bundleSha256: ``$env:BUNDLE_SHA256``",
+            "- sourceCommit: ``$env:GITHUB_SHA``",
+            "- artifacts: $($files.Count) 个"
+          )
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value ($summary -join "`n")
+
+      - name: Cache qiniu publisher dependency
+        if: success() && steps.package_unsigned.outcome == 'success'
+        uses: actions/cache@v4
+        with:
+          path: apps/desktop/.desktop-build/qiniu-publisher/node_modules
+          key: windows-qiniu-publisher-7.15.2
+
+      - name: Publish customer delivery to Qiniu
+        if: success() && steps.package_unsigned.outcome == 'success'
+        shell: pwsh
+        env:
+          QINIU_ACCESS_KEY: ${{ secrets.ACCESS_KEY }}
+          QINIU_SECRET_KEY: ${{ secrets.SECRET_KEY }}
+          QINIU_BUCKET: ${{ secrets.BUCKET_NAME }}
+          QINIU_CDN_HOST: ${{ secrets.CDN_HOST }}
+          QINIU_ZONE: z2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\.desktop-build\qiniu-publisher'
+          New-Item -ItemType Directory -Force $work | Out-Null
+          if (-not (Test-Path (Join-Path $work 'node_modules\qiniu\package.json'))) {
+            Push-Location $work
+            try { npm install --no-audit --no-fund qiniu@7.15.2 } finally { Pop-Location }
+          }
+          node apps/desktop/scripts/publish-customer-delivery.mjs 'apps/desktop/.desktop-build/dsh-customer/out' $work $env:CUSTOMER_CODE $env:BUILD_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'customer delivery publish failed' }
+
+      - uses: actions/upload-artifact@v4
+        if: success() && steps.package_unsigned.outcome == 'success'
+        with:
+          name: dsh-customer-${{ inputs.request_id }}-win-x64
+          path: apps/desktop/.desktop-build/dsh-customer/out/**/*
+          if-no-files-found: error
+          retention-days: 30

@@ -8,6 +8,9 @@ import { satisfies, valid, validRange } from 'semver'
 import type { DesktopUpdateChannel } from './update-channel.ts'
 
 const REQUIRED_FILES = ['tenant-profile.json', 'tenant.cordis.patch.yml'] as const
+const MODULES_FILENAME = 'tenant.modules.json'
+const BUNDLE_PACKAGE_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/u
+const HOST_ROW_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u
 const TENANT_PROFILE_DIR_NAME = 'gaia-dsh'
 const TENANT_PROFILE_FILENAME = 'tenant-profile.json'
 const KEY_ID_RE = /^[A-Za-z0-9._-]{1,64}$/u
@@ -79,6 +82,10 @@ export interface LoadedDesktopTenantProfile {
   readonly manifest: DesktopTenantProfileManifest
   readonly overlayPath: string
   readonly profilePath: string
+  /** Verified module selection, when the bundle carried tenant.modules.json. */
+  readonly modules?: TenantModulesManifest
+  /** Materialized tenant.modules.json path for the Host, when present. */
+  readonly modulesPath?: string
   readonly update: DesktopTenantUpdate
 }
 
@@ -86,8 +93,21 @@ export interface LoadedDesktopTenantProfile {
 export interface VerifiedTenantProfileBundle {
   readonly manifest: DesktopTenantProfileManifest
   readonly overlayYaml: string
+  readonly modulesManifest?: TenantModulesManifest
+  readonly modulesText?: string
   readonly sha256: string
   readonly signature: string
+}
+
+/** Signed module selection carried as the optional third bundle payload file. */
+export interface TenantModulesManifest {
+  readonly schemaVersion: 1
+  /** Optional bundles enabled by the tenant (installation-shipped, resolved offline). */
+  readonly enabledBundles: readonly string[]
+  /** Desktop host plugin row ids disabled by the tenant overlay (audit copy). */
+  readonly disabledHostRows: readonly string[]
+  /** Selection state of host plugins and optional bundles. */
+  readonly modules: readonly { readonly id: string; readonly enabled: boolean }[]
 }
 
 /** Inputs used to locate and verify the installed tenant profile. */
@@ -348,6 +368,55 @@ function parseFiles(value: unknown): readonly string[] {
   return files
 }
 
+function parseBundleNameList(value: unknown, label: string): string[] {
+  if (!Array.isArray(value)) throw new Error(`desktop tenant: ${label} must be an array`)
+  const names: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string' || !BUNDLE_PACKAGE_RE.test(item)) {
+      throw new Error(`desktop tenant: ${label} contains an invalid bundle name`)
+    }
+    if (names.includes(item)) throw new Error(`desktop tenant: ${label} contains duplicate ${JSON.stringify(item)}`)
+    names.push(item)
+  }
+  return names
+}
+
+/**
+ * Validate the optional signed module selection (`tenant.modules.json`).
+ * @param value - Parsed tenant.modules.json value.
+ * @returns Validated module selection.
+ */
+export function parseTenantModulesManifest(value: unknown): TenantModulesManifest {
+  const root = record(value, MODULES_FILENAME)
+  onlyKeys(root, ['schemaVersion', 'enabledBundles', 'disabledHostRows', 'modules'], MODULES_FILENAME)
+  if (root.schemaVersion !== 1) throw new Error(`desktop tenant: ${MODULES_FILENAME} schemaVersion must be 1`)
+  const enabledBundles = parseBundleNameList(root.enabledBundles, `${MODULES_FILENAME} enabledBundles`)
+  if (!Array.isArray(root.disabledHostRows)) {
+    throw new Error(`desktop tenant: ${MODULES_FILENAME} disabledHostRows must be an array`)
+  }
+  const disabledHostRows: string[] = []
+  for (const item of root.disabledHostRows) {
+    if (typeof item !== 'string' || !HOST_ROW_ID_RE.test(item)) {
+      throw new Error(`desktop tenant: ${MODULES_FILENAME} disabledHostRows contains an invalid row id`)
+    }
+    disabledHostRows.push(item)
+  }
+  if (!Array.isArray(root.modules)) throw new Error(`desktop tenant: ${MODULES_FILENAME} modules must be an array`)
+  const modules: { id: string; enabled: boolean }[] = []
+  for (const item of root.modules) {
+    const entry = record(item, `${MODULES_FILENAME} module entry`)
+    onlyKeys(entry, ['id', 'enabled'], `${MODULES_FILENAME} module entry`)
+    if (typeof entry.id !== 'string' || entry.id.trim() === '') {
+      throw new Error(`desktop tenant: ${MODULES_FILENAME} module id must be a non-empty string`)
+    }
+    if (typeof entry.enabled !== 'boolean') {
+      throw new Error(`desktop tenant: ${MODULES_FILENAME} module enabled must be a boolean`)
+    }
+    modules.push({ id: entry.id, enabled: entry.enabled })
+  }
+  return { schemaVersion: 1, enabledBundles, disabledHostRows, modules }
+}
+
 /**
  * Validate the declarative manifest and base-version compatibility.
  * @param value - Parsed `tenant-profile.json` manifest.
@@ -520,7 +589,25 @@ export function verifyTenantProfileBundle(
   if (declared.size !== files.size || [...files.keys()].some(name => !declared.has(name))) {
     throw new Error('desktop tenant: manifest files do not match bundle payload files')
   }
-  return { manifest, overlayYaml, sha256, signature }
+  let modulesManifest: TenantModulesManifest | undefined
+  const modulesText = files.get(MODULES_FILENAME)
+  if (modulesText !== undefined) {
+    let modulesValue: unknown
+    try {
+      modulesValue = JSON.parse(modulesText)
+    } catch {
+      throw new Error(`desktop tenant: ${MODULES_FILENAME} inside bundle is not valid JSON`)
+    }
+    modulesManifest = parseTenantModulesManifest(modulesValue)
+  }
+  return {
+    manifest,
+    overlayYaml,
+    ...(modulesManifest === undefined ? {} : { modulesManifest }),
+    ...(modulesText === undefined ? {} : { modulesText }),
+    sha256,
+    signature,
+  }
 }
 
 /**
@@ -694,6 +781,16 @@ function materializeOverlay(userDataPath: string, overlayYaml: string): string {
   return target
 }
 
+function materializeModules(userDataPath: string, modulesText: string): string {
+  const directory = join(userDataPath, 'tenant')
+  mkdirSync(directory, { recursive: true })
+  const target = join(directory, MODULES_FILENAME)
+  const temporary = `${target}.${String(process.pid)}.tmp`
+  writeFileSync(temporary, modulesText, { encoding: 'utf8', mode: 0o600 })
+  renameSync(temporary, target)
+  return target
+}
+
 /** Host environment overrides for the tenant's feedback menu entry and custom link. */
 export function tenantFeedbackEnvironment(
   profile: LoadedDesktopTenantProfile | undefined,
@@ -787,6 +884,9 @@ export function loadDesktopTenantProfile(
   }
   const verified = verifyTenantProfileBundle(bundleText, keys, options.appVersion)
   const overlayPath = materializeOverlay(options.userDataPath, verified.overlayYaml)
+  const modulesPath = verified.modulesText === undefined
+    ? undefined
+    : materializeModules(options.userDataPath, verified.modulesText)
   const update = resolveTenantUpdate(
     verified.manifest,
     options.platform ?? process.platform,
@@ -796,6 +896,8 @@ export function loadDesktopTenantProfile(
     manifest: verified.manifest,
     overlayPath,
     profilePath,
+    ...(verified.modulesManifest === undefined ? {} : { modules: verified.modulesManifest }),
+    ...(modulesPath === undefined ? {} : { modulesPath }),
     update,
   }
 }

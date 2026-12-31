@@ -615,6 +615,7 @@ async function main(): Promise<void> {
       packageManager: resources,
       frameReceiverPath: resources.frameReceiverPath,
       tenantOverlayPath: tenantProfile?.overlayPath,
+      tenantModulesPath: tenantProfile?.modulesPath,
       allowInsecureHttp,
       channels: [textures.channel],
       onFailure(error) {

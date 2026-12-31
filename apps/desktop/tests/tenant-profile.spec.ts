@@ -80,11 +80,12 @@ function manifest(overrides: Record<string, unknown> = {}): Record<string, unkno
 function signedBundle(
   privateKey: KeyObject,
   manifestValue: unknown = manifest(),
-  options: { keyId?: string; overlay?: string } = {},
+  options: { keyId?: string; overlay?: string; extraFiles?: Record<string, string> } = {},
 ): { bundle: string; payloadJson: string; signature: string; sha256: string } {
-  const payload = {
+  const payload: Record<string, string> = {
     'tenant-profile.json': JSON.stringify(manifestValue, null, 2),
     'tenant.cordis.patch.yml': options.overlay ?? '# generated overlay\n- id: llm-deepseek\n  disabled: true\n',
+    ...options.extraFiles,
   }
   const payloadJson = JSON.stringify(payload, null, 2)
   const digest = createHash('sha256').update(payloadJson, 'utf8').digest()
@@ -131,6 +132,82 @@ describe('desktop tenant profile', () => {
     expect(tenantWorkbenchEnvironment(loaded)).toEqual({})
     expect(tenantProductNameEnvironment(loaded)).toEqual({ DSH_TENANT_PRODUCT_NAME: 'Acme 助手' })
     expect(tenantIdentityEnvironment(loaded)).toEqual({ DSH_TENANT_ID: '1001', DSH_TENANT_PROJECT_KEY: 'acme' })
+  })
+
+  it('loads and materializes the optional signed tenant.modules.json selection', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const profileDir = tempDir('dsh-tenant-profile-')
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    const modules = {
+      schemaVersion: 1,
+      enabledBundles: ['@deepseek-ai/dsh-timeline', '@deepseek-ai/dsh-session-auto-resume'],
+      disabledHostRows: ['remote-config', 'token-usage'],
+      modules: [
+        { id: 'host:remote-config', enabled: false },
+        { id: 'bundle:@deepseek-ai/dsh-timeline', enabled: true },
+      ],
+    }
+    const bundle = signedBundle(privateKey, manifest({
+      files: ['tenant-profile.json', 'tenant.cordis.patch.yml', 'tenant.modules.json'],
+    }), { extraFiles: { 'tenant.modules.json': JSON.stringify(modules, null, 2) } })
+    writeFileSync(join(profileDir, 'acme.json'), bundle.bundle)
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    const loaded = loadDesktopTenantProfile({
+      env: { DSH_TENANT_PROFILE: join(profileDir, 'acme.json') },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'win32',
+      arch: 'x64',
+    })
+    expect(loaded?.modules).toEqual(modules)
+    expect(loaded?.modulesPath).toBe(join(userData, 'tenant', 'tenant.modules.json'))
+    expect(JSON.parse(readFileSync(loaded!.modulesPath!, 'utf8'))).toEqual(modules)
+  })
+
+  it('rejects malformed tenant.modules.json inside a signed bundle', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const keys = new Map([['test-key', parseTenantPublicKeys(JSON.stringify({ 'test-key': publicBase64 })).get('test-key')!]])
+    const files = ['tenant-profile.json', 'tenant.cordis.patch.yml', 'tenant.modules.json']
+    const badSchemas: Record<string, unknown>[] = [
+      { schemaVersion: 2, enabledBundles: [], disabledHostRows: [], modules: [] },
+      { schemaVersion: 1, enabledBundles: ['../evil'], disabledHostRows: [], modules: [] },
+      { schemaVersion: 1, enabledBundles: ['@deepseek-ai/dsh-timeline', '@deepseek-ai/dsh-timeline'], disabledHostRows: [], modules: [] },
+      { schemaVersion: 1, enabledBundles: [], disabledHostRows: ['bad/row'], modules: [] },
+      { schemaVersion: 1, enabledBundles: [], disabledHostRows: [], modules: [{ id: 'host:x', enabled: 'yes' }] },
+      { schemaVersion: 1, enabledBundles: [], disabledHostRows: [], modules: [], extra: true },
+    ]
+    for (const value of badSchemas) {
+      const bundle = signedBundle(privateKey, manifest({ files }), {
+        extraFiles: { 'tenant.modules.json': JSON.stringify(value) },
+      })
+      expect(() => verifyTenantProfileBundle(bundle.bundle, keys, BASE_VERSION)).toThrow(/tenant\.modules\.json/u)
+    }
+    const notJson = signedBundle(privateKey, manifest({ files }), { extraFiles: { 'tenant.modules.json': '{oops' } })
+    expect(() => verifyTenantProfileBundle(notJson.bundle, keys, BASE_VERSION))
+      .toThrow(/tenant\.modules\.json inside bundle is not valid JSON/u)
+  })
+
+  it('leaves modulesPath undefined for two-file bundles', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const profileDir = tempDir('dsh-tenant-profile-')
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    writeFileSync(join(profileDir, 'acme.json'), signedBundle(privateKey).bundle)
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    const loaded = loadDesktopTenantProfile({
+      env: { DSH_TENANT_PROFILE: join(profileDir, 'acme.json') },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'win32',
+      arch: 'x64',
+    })
+    expect(loaded?.modules).toBeUndefined()
+    expect(loaded?.modulesPath).toBeUndefined()
   })
 
   it('loads a signed profile with a plain HTTP intranet gateway and HTTP update feed', () => {

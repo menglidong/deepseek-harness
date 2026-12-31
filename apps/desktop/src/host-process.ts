@@ -208,6 +208,8 @@ export interface DesktopHostProcessOptions {
   readonly frameReceiverPath?: string
   /** Absolute path of the verified tenant overlay passed to the Host as a CLI patch overlay. */
   readonly tenantOverlayPath?: string | undefined
+  /** Absolute path of the verified tenant module selection passed to the Host. */
+  readonly tenantModulesPath?: string | undefined
   /** Accept HTTP platform-session origins selected by a verified signed tenant profile. */
   readonly allowInsecureHttp?: boolean | undefined
   /** Receives the first unexpected child failure, including after readiness. */
@@ -263,7 +265,7 @@ export class DesktopHostProcess {
     if (this.child !== undefined) return this.readyPromise
     const entry = join(this.runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'index.js')
     const {
-      inspectPort, primaryRuntime, packageManager, frameReceiverPath, tenantOverlayPath,
+      inspectPort, primaryRuntime, packageManager, frameReceiverPath, tenantOverlayPath, tenantModulesPath,
       environment = process.env, channels = [], allowInsecureHttp = false,
     } = this.options
     const child = spawn(this.node, [
@@ -277,6 +279,7 @@ export class DesktopHostProcess {
       ...packageManager === undefined ? [] : [packageManager.pnpm, packageManager.nodeBin],
       ...(frameReceiverPath === undefined ? [] : ['--frame-receiver-path', frameReceiverPath]),
       ...(tenantOverlayPath === undefined ? [] : ['--tenant-overlay', tenantOverlayPath]),
+      ...(tenantModulesPath === undefined ? [] : ['--tenant-modules', tenantModulesPath]),
     ], {
       cwd: this.projectDir,
       env: desktopNodeEnvironment(this.node, undefined, environment),

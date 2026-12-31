@@ -14,6 +14,7 @@ import type {} from '@deepseek-ai/dsh-deepseek-account'
 import { localDragResource } from './file-drag.ts'
 import { seedMobilePluginDefaults } from './mobile-plugin-defaults.ts'
 import * as sharedTexture from './shared-texture.ts'
+import { applyTenantModules, readTenantModulesManifest } from './tenant-modules.ts'
 
 import { installDesktopUpdateTaskControl } from './update-tasks.ts'
 import { installDesktopQuitInspection } from './quit-inspection.ts'
@@ -50,12 +51,15 @@ async function main(): Promise<void> {
     options: {
       'frame-receiver-path': { type: 'string' },
       'tenant-overlay': { type: 'string' },
+      'tenant-modules': { type: 'string' },
     },
   })
   const receiverPath = values['frame-receiver-path']
   if (receiverPath !== undefined && !isAbsolute(receiverPath)) throw new Error('--frame-receiver-path must be absolute')
   const tenantOverlay = values['tenant-overlay']
   if (tenantOverlay !== undefined && !isAbsolute(tenantOverlay)) throw new Error('--tenant-overlay must be absolute')
+  const tenantModules = values['tenant-modules']
+  if (tenantModules !== undefined && !isAbsolute(tenantModules)) throw new Error('--tenant-modules must be absolute')
   // Set before the launch-environment snapshot and profile evaluation; empty means the payload sits beside the runtime directory.
   process.env.DSH_PRIMARY_RUNTIME = process.argv[4] || join(runtimeDir, '..', 'runtime', 'primary-runtime')
   if (process.env.GAIA_DISABLE_MOBILE_PLUGIN !== '1') {
@@ -66,7 +70,10 @@ async function main(): Promise<void> {
     }
   }
   const installAnchor = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
-  const profile = loadProfileDirectory('dsh', projectDir, installAnchor)
+  const loadedProfile = loadProfileDirectory('dsh', projectDir, installAnchor)
+  const profile = tenantModules === undefined
+    ? loadedProfile
+    : applyTenantModules('dsh', loadedProfile, readTenantModulesManifest(tenantModules), installAnchor)
   reportSkippedBundles('dsh', profile)
   const application = runProfile({
     environment: loadLayeredEnv('dsh'),
