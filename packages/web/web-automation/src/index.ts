@@ -37,7 +37,7 @@ function resolveConfig(raw: WebAutomationConfig | undefined): ResolvedWebAutomat
     environments: Array.isArray(cfg.environments) ? cfg.environments.filter(e => typeof e === 'string' && e) : [],
     frameQuality: boundedInt(cfg.frameQuality, 30, 90, 60),
     frameIntervalMs: boundedInt(cfg.frameIntervalMs, 80, 2000, 120),
-    idleStopMs: boundedInt(cfg.idleStopMs, 10_000, 600_000, 90_000),
+    idleStopMs: boundedInt(cfg.idleStopMs, 5_000, 600_000, 20_000),
     maxActions: boundedInt(cfg.maxActions, 20, 1000, 200),
     maxOutputChars: boundedInt(cfg.maxOutputChars, 1000, 120_000, 30_000),
     rootDir: typeof cfg.rootDir === 'string' && cfg.rootDir ? cfg.rootDir : undefined,

@@ -1,10 +1,16 @@
-/** Compact tool row for web_open / web_evaluate / web_snapshot with ms duration and expandable detail. */
+/** Compact tool row for the built-in `web_*` browser tools with ms duration and expandable detail. */
 
 import { useState } from 'react'
-import { IconBrowseOutlineRegular, IconGlobeOutlineRegular, IconScreenshotOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  IconBrowseOutlineRegular,
+  IconFlatListOutlineRegular,
+  IconGlobeOutlineRegular,
+  IconScreenshotOutlineRegular,
+  IconTerminalOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
-import { WEB_EVALUATE_TOOL, WEB_OPEN_TOOL, WEB_SNAPSHOT_TOOL } from '../types.ts'
+import { WEB_CONSOLE_TOOL, WEB_EVALUATE_TOOL, WEB_OPEN_TOOL, WEB_SCREENSHOT_TOOL, WEB_SNAPSHOT_TOOL } from '../types.ts'
 import css from './WebAutomationToolView.module.css'
 
 type RowProps = ToolCallViewProps & PropsLocale<'webAutomation'>
@@ -57,15 +63,25 @@ export function WebAutomationToolView(props: RowProps) {
   const isOpenTool = toolName === WEB_OPEN_TOOL
   const isEvalTool = toolName === WEB_EVALUATE_TOOL
   const isSnapshot = toolName === WEB_SNAPSHOT_TOOL
+  const isShotTool = toolName === WEB_SCREENSHOT_TOOL
+  const isConsoleTool = toolName === WEB_CONSOLE_TOOL
 
-  const title = isOpenTool ? t('tool.open') : isEvalTool ? t('tool.evaluate') : t('tool.snapshot')
+  const title = isOpenTool ? t('tool.open')
+    : isEvalTool ? t('tool.evaluate')
+      : isShotTool ? t('tool.screenshot')
+        : isConsoleTool ? t('tool.console')
+          : t('tool.snapshot')
   const primaryArg = isOpenTool ? readArgString(block, 'url') : isEvalTool ? readArgString(block, 'code') : ''
   const summary = oneLine(primaryArg || contentText(block.content).slice(0, 120))
   const icon = isOpenTool
     ? <IconGlobeOutlineRegular size={14} />
-    : isSnapshot
+    : isShotTool
       ? <IconScreenshotOutlineRegular size={14} />
-      : <IconBrowseOutlineRegular size={14} />
+      : isConsoleTool
+        ? <IconTerminalOutlineRegular size={14} />
+        : isSnapshot
+          ? <IconFlatListOutlineRegular size={14} />
+          : <IconBrowseOutlineRegular size={14} />
 
   const isResult = 'kind' in rawBlock
   const durationMs = isResult && typeof block.time === 'number' && typeof block.callTime === 'number'

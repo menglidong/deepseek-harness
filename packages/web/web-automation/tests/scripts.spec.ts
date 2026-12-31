@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildPreviewWorkerScript,
+  buildWebConsoleScript,
   buildWebEvaluateScript,
   buildWebOpenScript,
+  buildWebScreenshotScript,
   buildWebSnapshotScript,
   isHttpUrl,
   parseToolResult,
@@ -40,13 +42,15 @@ describe('web-automation scripts and pure helpers', () => {
       buildWebOpenScript({ spaceName: 'gaia-test', url: evilUrl, pageLabel: 'p1' }),
       buildWebEvaluateScript({ spaceName: 'gaia-test', code: evilCode, timeoutMs: 20_000, maxChars: 3000 }),
       buildWebSnapshotScript({ spaceName: 'gaia-test', maxChars: 5000 }),
+      buildWebScreenshotScript({ spaceName: 'gaia-test', pageLabel: 'p1', format: 'png', quality: 60 }),
+      buildWebConsoleScript({ spaceName: 'gaia-test', pageLabel: 'p1', limit: 50, peek: false }),
       buildPreviewWorkerScript({ port: 12345, token: 'tok"abc', spaceName: 'gaia-test', pageLabel: null, intervalMs: 120, quality: 60 }),
     ]
     for (const script of scripts) {
       expect(() => new AsyncFunction(script)).not.toThrow()
     }
     // ego nodejs's top-level-await rewriter rejects `await (async()=>...)()`; require named async call shape.
-    for (const toolScript of scripts.slice(0, 3)) {
+    for (const toolScript of scripts.slice(0, 5)) {
       expect(toolScript).toContain('await __gaiaRun()')
       expect(toolScript).not.toContain('await (async')
     }
@@ -84,6 +88,37 @@ describe('web-automation scripts and pure helpers', () => {
     expect(worker).toContain('DEADLINE')
     expect(worker).toContain('heartbeat')
     expect(worker).toContain(WORKER_EXIT_MARKER)
+  })
+
+  it('builds the evidence tools on the capture path measured against real ego lite', () => {
+    const shot = buildWebScreenshotScript({ spaceName: 'gaia-abc', pageLabel: 'p2', format: 'jpeg', quality: 70 })
+    // fromSurface:false returns a blank image on ego lite 0.6.6.28, so the capture call omits it.
+    expect(shot).toContain("Page.captureScreenshot', { format: \"jpeg\", quality: 70 }")
+    expect(shot).toContain('ego lite returned no screenshot data')
+    expect(shot).toContain('"p2"')
+
+    const armed = buildWebConsoleScript({ spaceName: 'gaia-abc', limit: 20, peek: false })
+    expect(armed).toContain('const LIMIT = 20;')
+    expect(armed).toContain('const PEEK = 0 === 1;')
+    expect(armed).toContain('__gaiaConsoleHooked')
+    expect(armed).toContain('sessionStorage.setItem(KEY')
+    expect(armed).toContain('if (!PEEK) { buf.length = 0; persist(); }')
+    const peeked = buildWebConsoleScript({ spaceName: 'gaia-abc', limit: 5, peek: true })
+    expect(peeked).toContain('const PEEK = 1 === 1;')
+  })
+
+  it('re-reads the picture when the page navigated under an unchanged frame', () => {
+    const worker = buildPreviewWorkerScript({
+      port: 40002, token: 'tok', spaceName: 'gaia-abc', pageLabel: 'p1', intervalMs: 120, quality: 60,
+    })
+    // A url change forces a new frame instead of being deduped as an identical picture.
+    expect(worker).toContain('const urlChanged = currentUrl !== lastUrl;')
+    expect(worker).toContain("if (urlChanged) lastData = ''")
+    expect(worker).toContain('tabs.find(t => t.label === label)')
+    // The capture timeout was raised, and the blank-yielding fromSurface option stays out.
+    expect(worker).toContain('timeout: 3000')
+    expect(worker).not.toContain('timeout: 1500')
+    expect(worker).not.toContain('fromSurface')
   })
 
   it('derives stable distinct space names and parses version strings', () => {

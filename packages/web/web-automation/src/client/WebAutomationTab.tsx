@@ -55,6 +55,8 @@ const ActionTable = memo(function ActionTable({
     open: t('kind.open'),
     evaluate: t('kind.evaluate'),
     snapshot: t('kind.snapshot'),
+    screenshot: t('kind.screenshot'),
+    console: t('kind.console'),
     running: t('running'),
     empty: t('action.empty'),
   }
@@ -82,7 +84,11 @@ const ActionTable = memo(function ActionTable({
             {actions.length === 0 ? (
               <tr><td className={css.emptyCell} colSpan={4}>{labels.empty}</td></tr>
             ) : [...actions].reverse().map((item) => {
-              const kindText = item.kind === 'open' ? labels.open : item.kind === 'evaluate' ? labels.evaluate : labels.snapshot
+              const kindText = item.kind === 'open' ? labels.open
+                : item.kind === 'evaluate' ? labels.evaluate
+                  : item.kind === 'screenshot' ? labels.screenshot
+                    : item.kind === 'console' ? labels.console
+                      : labels.snapshot
               return (
                 <tr
                   key={item.id}
@@ -123,6 +129,19 @@ export function WebAutomationTab({ sessionId, t }: TabProps) {
     setState(null)
     setActions([])
     setHasFrame(false)
+    const paintNow = (): void => {
+      const latest = pendingFrameRef.current
+      if (!latest || !imgRef.current) return
+      pendingFrameRef.current = null
+      imgRef.current.src = `data:image/jpeg;base64,${latest}`
+    }
+    const schedulePaint = (): void => {
+      if (rafRef.current !== null) return
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null
+        paintNow()
+      })
+    }
     source.onmessage = (event: MessageEvent<string>) => {
       let message: WebAutomationStreamEvent
       try { message = JSON.parse(event.data) as WebAutomationStreamEvent } catch { return }
@@ -145,18 +164,23 @@ export function WebAutomationTab({ sessionId, t }: TabProps) {
       }
       if (message.type === 'frame') {
         pendingFrameRef.current = message.data
-        if (rafRef.current === null) {
-          rafRef.current = requestAnimationFrame(() => {
-            rafRef.current = null
-            const latest = pendingFrameRef.current
-            if (latest && imgRef.current) imgRef.current.src = `data:image/jpeg;base64,${latest}`
-          })
-        }
+        schedulePaint()
         setHasFrame(prev => (prev ? prev : true))
       }
     }
+    // rAF stops firing while the panel is hidden or the window is occluded, which used to leave the
+    // handle claimed forever: later frames piled up unpainted and the picture froze on the last one.
+    const watchdog = setInterval(() => {
+      if (pendingFrameRef.current === null) return
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+      }
+      paintNow()
+    }, 1000)
     return () => {
       source.close()
+      clearInterval(watchdog)
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
       rafRef.current = null
     }
@@ -220,7 +244,12 @@ export function WebAutomationTab({ sessionId, t }: TabProps) {
       </div>
 
       {status === 'user-control' && hasFrame ? <div className={css.banner}>{t('notice.userControl')}</div> : null}
-      {status === 'degraded' && hasFrame ? <div className={css.banner}>{t('notice.degraded')}</div> : null}
+      {status === 'degraded' && hasFrame ? (
+        <div className={css.banner}>
+          {t('notice.degraded')}
+          {state?.lastFrameAt ? t('notice.frameAt', { time: formatClock(state.lastFrameAt) }) : ''}
+        </div>
+      ) : null}
 
       <div className={css.stage}>
         <img ref={imgRef} className={css.frame} alt="" style={{ display: hasFrame ? 'block' : 'none' }} />

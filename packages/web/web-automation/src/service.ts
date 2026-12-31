@@ -9,8 +9,10 @@ import { homedir } from 'node:os'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import {
   buildPreviewWorkerScript,
+  buildWebConsoleScript,
   buildWebEvaluateScript,
   buildWebOpenScript,
+  buildWebScreenshotScript,
   buildWebSnapshotScript,
   parseToolResult,
 } from './scripts.ts'
@@ -27,7 +29,7 @@ import type {
   WebAutomationStreamEvent,
   WebAutomationToolName,
 } from './types.ts'
-import { WEB_EVALUATE_TOOL, WEB_OPEN_TOOL, WEB_SNAPSHOT_TOOL } from './types.ts'
+import { WEB_CONSOLE_TOOL, WEB_EVALUATE_TOOL, WEB_OPEN_TOOL, WEB_SCREENSHOT_TOOL, WEB_SNAPSHOT_TOOL } from './types.ts'
 
 export interface WebAutomationLogger {
   info?(message: string): void
@@ -51,6 +53,8 @@ interface SessionRecord {
   statusDetail: string | null
   tabs: WebAutomationPageInfo[]
   activePageLabel: string | null
+  /** Page the agent last acted on (tool-reported); the preview follows this until the user pins a tab. */
+  agentPageLabel: string | null
   lastFrameAt: number | null
   lastFrameData: string | null
   lastFramePageLabel: string
@@ -68,6 +72,14 @@ interface PersistedShape {
 const MAX_INGEST_BYTES = 3 * 1024 * 1024
 const MAX_TOOL_STDOUT_BYTES = 4 * 1024 * 1024
 const MAX_STDERR_TAIL = 8192
+/** A worker that keeps heartbeating but sends no frame for this many ticks is showing a stale picture. */
+const STALE_FRAME_TICKS = 20
+const ACTION_KINDS: WebAutomationActionKind[] = ['open', 'evaluate', 'snapshot', 'screenshot', 'console']
+
+/** Read a field an ego script returned as a string, without coercing objects to `[object Object]`. */
+function asString(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
 
 /** Deterministic per-session TaskSpace name so concurrent sessions never share pages. */
 export function spaceNameForSession(sessionId: string): string {
@@ -80,6 +92,8 @@ export function spaceNameForSession(sessionId: string): string {
 export function actionKindForTool(toolName: string): WebAutomationActionKind {
   if (toolName === WEB_OPEN_TOOL) return 'open'
   if (toolName === WEB_EVALUATE_TOOL) return 'evaluate'
+  if (toolName === WEB_SCREENSHOT_TOOL) return 'screenshot'
+  if (toolName === WEB_CONSOLE_TOOL) return 'console'
   return 'snapshot'
 }
 
@@ -223,7 +237,7 @@ export class WebAutomationService {
           id: String(row.id),
           sessionId,
           toolName: String(row.toolName),
-          kind: row.kind === 'open' || row.kind === 'evaluate' ? row.kind : 'snapshot',
+          kind: ACTION_KINDS.includes(row.kind) ? row.kind : 'snapshot',
           command: String(row.command).slice(0, 8000),
           spaceName: String(row.spaceName || rec.spaceName),
           pageLabel: String(row.pageLabel || 'p1'),
@@ -281,6 +295,7 @@ export class WebAutomationService {
         statusDetail: null,
         tabs: [],
         activePageLabel: null,
+        agentPageLabel: null,
         lastFrameAt: null,
         lastFrameData: null,
         lastFramePageLabel: 'p1',
@@ -336,7 +351,7 @@ export class WebAutomationService {
       serverName: this.config.serverName ?? null,
       environments: [...this.config.environments],
       tabs: rec.tabs,
-      activePageLabel: rec.activePageLabel,
+      activePageLabel: rec.desiredPageLabel ?? rec.agentPageLabel ?? rec.activePageLabel,
       lastFrameAt: rec.lastFrameAt,
       mode: this.config.mode,
     }
@@ -419,7 +434,7 @@ export class WebAutomationService {
   private shouldWorkerRun(rec: SessionRecord): boolean {
     if (this.disposed || rec.status === 'not-installed') return false
     if (rec.visibleStreams.size > 0) return true
-    if (Date.now() - rec.lastToolAt < 20_000) {
+    if (Date.now() - rec.lastToolAt < this.config.idleStopMs) {
       const activeCount = [...this.records.values()].filter(r => r.worker !== null).length
       if (activeCount <= 4 || rec.worker !== null) return true
     }
@@ -524,6 +539,13 @@ export class WebAutomationService {
     const now = Date.now()
     for (const rec of this.records.values()) {
       this.evaluateWorker(rec)
+      // A live label with no frame for this long means the picture on screen is frozen, not current.
+      const staleMs = Math.max(3000, this.config.frameIntervalMs * STALE_FRAME_TICKS)
+      if (rec.worker && rec.status === 'live' && rec.lastFrameAt !== null && now - rec.lastFrameAt > staleMs) {
+        rec.status = 'degraded'
+        rec.statusDetail = `no frame for ${Math.round((now - rec.lastFrameAt) / 1000)}s`
+        this.emitState(rec)
+      }
       if (rec.worker && rec.worker.stoppingSince !== null && now - rec.worker.stoppingSince > 8000) {
         rec.worker.handle.terminate()
         rec.worker.stoppingSince = now
@@ -565,11 +587,11 @@ export class WebAutomationService {
       const stop = !this.shouldWorkerRun(rec)
       this.applyWorkerMessage(rec, msg)
       const control: Record<string, unknown> = { stop }
-      const targetLabel = rec.desiredPageLabel ?? rec.activePageLabel
-      const needsSwitch = (typeof msg.pageLabel === 'string' && msg.pageLabel !== rec.desiredPageLabel)
-        || (Boolean(targetLabel) && typeof msg.pageLabel !== 'string')
-      if (!stop && rec.desiredPageLabel && needsSwitch) {
-        control.switchPageLabel = rec.desiredPageLabel
+      // Follow the agent's page by default; picking a tab in the panel pins it until the next tool call.
+      const targetLabel = rec.desiredPageLabel ?? rec.agentPageLabel
+      const reportedLabel = typeof msg.pageLabel === 'string' && msg.pageLabel ? msg.pageLabel : null
+      if (!stop && targetLabel && reportedLabel !== targetLabel) {
+        control.switchPageLabel = targetLabel
       }
       send(200, control)
     } catch {
@@ -728,6 +750,7 @@ export class WebAutomationService {
       rec.tabs = tabs
     }
     if (typeof record.pageLabel === 'string' && record.pageLabel) {
+      rec.agentPageLabel = record.pageLabel
       rec.activePageLabel = record.pageLabel
       rec.desiredPageLabel = null
     }
@@ -797,6 +820,85 @@ export class WebAutomationService {
     return value
   }
 
+  /** Shared execution wrapper for the `web_screenshot` tool: captures the page and writes it under the state dir. */
+  async runWebScreenshot(
+    sessionId: string,
+    args: { pageLabel?: string | undefined; format?: 'png' | 'jpeg' | undefined; fileName?: string | undefined },
+    signal: AbortSignal | undefined,
+  ): Promise<{ path: string; url: string; title: string; bytes: number }> {
+    const rec = this.recordFor(sessionId)
+    rec.lastToolAt = Date.now()
+    this.evaluateWorker(rec)
+    const format = args.format === 'jpeg' ? 'jpeg' : 'png'
+    const script = buildWebScreenshotScript({
+      spaceName: rec.spaceName,
+      pageLabel: args.pageLabel,
+      format,
+      quality: this.config.frameQuality,
+    })
+    const stdout = await this.runRawScript(script, signal, 60_000)
+    const outcome = parseToolResult(stdout)
+    if (!outcome.ok) throw Object.assign(new Error(outcome.error), { egoCode: outcome.code })
+    const value = outcome.value as {
+      data?: unknown
+      url?: unknown
+      title?: unknown
+      pageLabel?: unknown
+      spaceName?: unknown
+      tabs?: unknown
+    }
+    const buffer = Buffer.from(asString(value.data), 'base64')
+    if (buffer.byteLength === 0) throw new Error('ego lite returned an empty screenshot')
+    const dir = join(this.stateDir(), 'shots')
+    mkdirSync(dir, { recursive: true })
+    const safe = (args.fileName ?? '').replace(/[^\w.-]/g, '').replace(/^\.+/, '').slice(0, 64)
+    const stem = safe.includes('.') ? safe : `${safe || 'page'}.${format === 'jpeg' ? 'jpg' : 'png'}`
+    const file = join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${stem}`)
+    writeFileSync(file, buffer)
+    this.updateTabsFromToolResult(rec, value)
+    return { path: file, url: asString(value.url), title: asString(value.title), bytes: buffer.byteLength }
+  }
+
+  /** Shared execution wrapper for the `web_console` tool. */
+  async runWebConsole(
+    sessionId: string,
+    args: { pageLabel?: string | undefined; limit?: number | undefined; peek?: boolean | undefined },
+    signal: AbortSignal | undefined,
+  ): Promise<{ messages: Array<{ level: string; text: string; at: number }>; count: number; url: string; title: string }> {
+    const rec = this.recordFor(sessionId)
+    rec.lastToolAt = Date.now()
+    this.evaluateWorker(rec)
+    const limit = Math.min(200, Math.max(1, Math.floor(args.limit ?? 50)))
+    const script = buildWebConsoleScript({
+      spaceName: rec.spaceName,
+      pageLabel: args.pageLabel,
+      limit,
+      peek: args.peek === true,
+    })
+    const stdout = await this.runRawScript(script, signal, 60_000)
+    const outcome = parseToolResult(stdout)
+    if (!outcome.ok) throw Object.assign(new Error(outcome.error), { egoCode: outcome.code })
+    const value = outcome.value as {
+      messages?: unknown
+      url?: unknown
+      title?: unknown
+      pageLabel?: unknown
+      spaceName?: unknown
+      tabs?: unknown
+    }
+    const rows = Array.isArray(value.messages) ? value.messages : []
+    const messages = rows.slice(0, limit).map((entry) => {
+      const row = (entry && typeof entry === 'object' ? entry : {}) as { level?: unknown; text?: unknown; at?: unknown }
+      return {
+        level: asString(row.level) || 'log',
+        text: asString(row.text),
+        at: typeof row.at === 'number' ? row.at : 0,
+      }
+    })
+    this.updateTabsFromToolResult(rec, value)
+    return { messages, count: messages.length, url: asString(value.url), title: asString(value.title) }
+  }
+
   /** Record tool lifecycle for the right-panel action table and global auto-open events. */
   recordStart(sessionId: string, toolName: string, command: string, callId: string | undefined, pageLabel?: string): string {
     const rec = this.recordFor(sessionId)
@@ -849,6 +951,8 @@ export class WebAutomationService {
   isWebAutomationTool(toolName: string): toolName is WebAutomationToolName {
     return toolName === WEB_OPEN_TOOL
       || toolName === WEB_EVALUATE_TOOL
+      || toolName === WEB_SCREENSHOT_TOOL
+      || toolName === WEB_CONSOLE_TOOL
       || (this.config.includeSnapshotTool && toolName === WEB_SNAPSHOT_TOOL)
   }
 }

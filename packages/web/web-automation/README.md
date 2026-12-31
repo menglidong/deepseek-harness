@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Runs browser automation on an installed official ego lite browser through native tools (`web_open`, `web_evaluate`, and optional `web_snapshot`) and renders a live right-Sidebar tab with current-page preview, TaskSpace/Page chips, and an action table (`Action | Command | Time | Duration`).
+Runs browser automation on an installed official ego lite browser through native tools (`web_open`, `web_evaluate`, `web_screenshot`, `web_console`, and optional `web_snapshot`) and renders a live right-Sidebar tab with current-page preview, TaskSpace/Page chips, and an action table (`Action | Command | Time | Duration`).
 
 ## Table of Contents
 
@@ -33,8 +33,8 @@ The Host plugin binds a loopback-only HTTP ingest listener on an ephemeral port 
 
 ## Model Experience
 
-`web_open` navigates to http(s) URLs in a deterministic per-session TaskSpace. `web_evaluate` executes page-context JavaScript via `page.evaluate` (never local Node `code_run`). `web_snapshot` reads ego's semantic snapshot. Tools serialize per session and surface explicit errors for timeouts and user-control states.
+`web_open` navigates to http(s) URLs in a deterministic per-session TaskSpace. `web_evaluate` executes page-context JavaScript via `page.evaluate` (never local Node `code_run`). `web_snapshot` reads ego's semantic snapshot. `web_screenshot` captures the page through CDP on the default surface (measured on ego lite 0.6.6.28: `fromSurface:false` returns a blank image) and writes the file under the state directory, returning its absolute path; `web_console` arms a page-context console collector and drains it. The system-prompt section names these tools as the session default and tells the model not to launch a second browser (Playwright, Puppeteer, headless chromium) for work they cover, so the live panel and action log keep tracking what actually happened. Tools serialize per session and surface explicit errors for timeouts and user-control states.
 
 ## Known Limitations and Deferred Work
 
-MVP preview is view-only (about 4–5 fps screenshot polling inside one long-lived round). Mouse/keyboard takeover inside the panel and runtime switching of named `--ego-server-name` environments are deferred. Mode switching (`tools` vs `script`) is evaluated at process startup.
+MVP preview is view-only (about 4–5 fps screenshot polling inside one long-lived round). Mouse/keyboard takeover inside the panel and runtime switching of named `--ego-server-name` environments are deferred. Mode switching (`tools` vs `script`) is evaluated at process startup. The `web_console` collector lives inside the page document, so arm it right after `web_open`; entries survive a same-origin navigation through `sessionStorage` but a storage-clearing reload drops them. When the preview worker keeps heartbeating without delivering a new frame, the tab reports the view as degraded with the timestamp of the last frame rather than claiming a live picture.

@@ -3,10 +3,17 @@
 export const WEB_OPEN_TOOL = 'web_open'
 export const WEB_EVALUATE_TOOL = 'web_evaluate'
 export const WEB_SNAPSHOT_TOOL = 'web_snapshot'
+export const WEB_SCREENSHOT_TOOL = 'web_screenshot'
+export const WEB_CONSOLE_TOOL = 'web_console'
 
-export type WebAutomationToolName = typeof WEB_OPEN_TOOL | typeof WEB_EVALUATE_TOOL | typeof WEB_SNAPSHOT_TOOL
+export type WebAutomationToolName =
+  | typeof WEB_OPEN_TOOL
+  | typeof WEB_EVALUATE_TOOL
+  | typeof WEB_SNAPSHOT_TOOL
+  | typeof WEB_SCREENSHOT_TOOL
+  | typeof WEB_CONSOLE_TOOL
 export type WebAutomationMode = 'tools' | 'script'
-export type WebAutomationActionKind = 'open' | 'evaluate' | 'snapshot'
+export type WebAutomationActionKind = 'open' | 'evaluate' | 'snapshot' | 'screenshot' | 'console'
 export type WebAutomationActionStatus = 'running' | 'ok' | 'error' | 'timeout'
 
 /** User-facing plugin config from cordis.patch.yml. */

@@ -187,6 +187,118 @@ export function buildWebSnapshotScript(args: {
     return { text, truncated, url: finalUrl, title, spaceName: String(task.name || ${space}), pageLabel: String(page.label || pageLabel), tabs };`)
 }
 
+/**
+ * Page-context console collector. The buffer lives on `window` and mirrors into `sessionStorage` so a
+ * same-origin navigation keeps the log; the hook itself dies with the document, so every call re-arms it.
+ */
+const CONSOLE_COLLECT_JS = `(() => {
+  const KEY = '__gaiaConsoleLog';
+  const CAP = 200;
+  const LIMIT = __LIMIT__;
+  const PEEK = __PEEK__ === 1;
+  if (!window.__gaiaConsoleBuf) {
+    let saved = [];
+    try { saved = JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch (e) { saved = []; }
+    window.__gaiaConsoleBuf = Array.isArray(saved) ? saved : [];
+  }
+  const buf = window.__gaiaConsoleBuf;
+  const persist = () => {
+    try { sessionStorage.setItem(KEY, JSON.stringify(buf.slice(-CAP))); } catch (e) {}
+  };
+  if (!window.__gaiaConsoleHooked) {
+    window.__gaiaConsoleHooked = true;
+    const fmt = (a) => {
+      if (typeof a === 'string') return a;
+      try { return JSON.stringify(a); } catch (e) { return String(a); }
+    };
+    const push = (level, args) => {
+      try {
+        let text = '';
+        for (let i = 0; i < args.length; i++) text += (i ? ' ' : '') + fmt(args[i]);
+        buf.push({ level: level, text: text.slice(0, 500), at: Date.now() });
+        if (buf.length > CAP * 2) buf.splice(0, buf.length - CAP);
+        persist();
+      } catch (e) {}
+    };
+    ['error', 'warn', 'info'].forEach((level) => {
+      const orig = console[level];
+      console[level] = function () {
+        push(level, arguments);
+        if (typeof orig === 'function') return orig.apply(console, arguments);
+      };
+    });
+    window.addEventListener('error', (e) => push('pageerror', [(e && (e.message || (e.error && e.error.message))) || 'script error']));
+    window.addEventListener('unhandledrejection', (e) => {
+      const r = e && e.reason;
+      push('pageerror', ['unhandledrejection ' + ((r && (r.message || String(r))) || '')]);
+    });
+  }
+  const out = buf.slice(-LIMIT);
+  if (!PEEK) { buf.length = 0; persist(); }
+  return { messages: out, url: location.href, title: document.title };
+})()`
+
+/** Build a `web_console` round script: arm the page console hook and drain what it collected. */
+export function buildWebConsoleScript(args: {
+  spaceName: string
+  pageLabel?: string | undefined
+  limit: number
+  peek: boolean
+}): string {
+  const space = JSON.stringify(args.spaceName)
+  const requested = JSON.stringify(args.pageLabel ?? null)
+  const limit = Math.min(200, Math.max(1, Math.floor(args.limit)))
+  const collector = JSON.stringify(
+    CONSOLE_COLLECT_JS
+      .replace('__LIMIT__', String(limit))
+      .replace('__PEEK__', args.peek ? '1' : '0'),
+  )
+  return wrapToolScript(`    const task = await __gaiaSpaceByName(${space});
+    const tabsBefore = await __gaiaTabs(task);
+    const pageLabel = __gaiaTargetLabel(tabsBefore, ${requested});
+    const page = task.page(pageLabel);
+    const raw = await page.evaluate(${collector});
+    const data = raw && typeof raw === 'object' ? raw : {};
+    const messages = Array.isArray(data.messages) ? data.messages.map(m => ({
+      level: String((m && m.level) || 'log'),
+      text: String((m && m.text) || '').slice(0, 500),
+      at: Number((m && m.at) || 0),
+    })).slice(-${limit}) : [];
+    let finalUrl = String(data.url || '');
+    let title = String(data.title || '');
+    try { finalUrl = String(await page.url() || finalUrl); } catch {}
+    try { title = String(await page.title() || title); } catch {}
+    const tabs = await __gaiaTabs(task);
+    return { messages, url: finalUrl, title, spaceName: String(task.name || ${space}), pageLabel: String(page.label || pageLabel), tabs };`)
+}
+
+/** Build a `web_screenshot` round script; the Host decodes the base64 payload and writes it to disk. */
+export function buildWebScreenshotScript(args: {
+  spaceName: string
+  pageLabel?: string | undefined
+  format: 'png' | 'jpeg'
+  quality: number
+}): string {
+  const space = JSON.stringify(args.spaceName)
+  const requested = JSON.stringify(args.pageLabel ?? null)
+  const format = JSON.stringify(args.format)
+  const quality = Math.min(90, Math.max(30, Math.floor(args.quality)))
+  return wrapToolScript(`    const task = await __gaiaSpaceByName(${space});
+    const tabsBefore = await __gaiaTabs(task);
+    const pageLabel = __gaiaTargetLabel(tabsBefore, ${requested});
+    const page = task.page(pageLabel);
+    // Default surface only: measured on ego lite 0.6.6.28, fromSurface:false yields a blank image.
+    const shot = await page.cdp('Page.captureScreenshot', { format: ${format}, quality: ${quality} }, { timeout: 8000 });
+    const data = shot && typeof shot.data === 'string' ? shot.data : '';
+    if (!data) throw new Error('ego lite returned no screenshot data');
+    let finalUrl = '';
+    let title = '';
+    try { finalUrl = String(await page.url() || ''); } catch {}
+    try { title = String(await page.title() || ''); } catch {}
+    const tabs = await __gaiaTabs(task);
+    return { data, url: finalUrl, title, spaceName: String(task.name || ${space}), pageLabel: String(page.label || pageLabel), tabs };`)
+}
+
 export type ParsedToolOutcome =
   | { ok: true; value: unknown }
   | { ok: false; error: string; code: string | null }
@@ -256,6 +368,7 @@ async function main() {
   let lastOkAt = Date.now();
   let lastFrameSentAt = 0;
   let lastData = '';
+  let lastUrl = '';
   let pageHandle = null;
   let pageHandleLabel = null;
   let lastListAt = 0;
@@ -304,8 +417,16 @@ async function main() {
         pageHandle = task.page(label);
         pageHandleLabel = label;
         lastData = '';
+        lastUrl = '';
       }
-      const shot = await pageHandle.cdp('Page.captureScreenshot', { format: 'jpeg', quality: QUALITY }, { timeout: 1500 });
+      const tabInfo = tabs.find(t => t.label === label);
+      const currentUrl = String((tabInfo && tabInfo.url) || '');
+      // A navigation can leave the compositor surface untouched, yielding byte-identical frames.
+      // Treat a url change as "the picture must be re-read", never as an unchanged frame to drop.
+      const urlChanged = currentUrl !== lastUrl;
+      lastUrl = currentUrl;
+      if (urlChanged) lastData = '';
+      let shot = await pageHandle.cdp('Page.captureScreenshot', { format: 'jpeg', quality: QUALITY }, { timeout: 3000 });
       const now = Date.now();
       let ctrl;
       if (shot && typeof shot.data === 'string' && (shot.data !== lastData || now - lastFrameSentAt > 1500)) {

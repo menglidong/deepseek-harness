@@ -130,6 +130,52 @@ describe('WebAutomationService', () => {
     expect(await stopRes.json()).toEqual({ stop: true })
   })
 
+  it('follows the agent page without a user pin and flags a frozen picture', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'gaia-webauto-follow-'))
+    dirs.push(rootDir)
+    const fake = makeFakeSpawner()
+    const service = new WebAutomationService({ config: makeConfig(rootDir), spawnSubprocess: fake.spawn })
+    services.push(service)
+    await service.start()
+    const port = (service as unknown as { ingestPort: number }).ingestPort
+    const internals = service as unknown as {
+      records: Map<string, { lastFrameAt: number | null }>
+      updateTabsFromToolResult: (rec: unknown, value: unknown) => void
+      reap: () => void
+    }
+
+    const events: WebAutomationStreamEvent[] = []
+    service.subscribeSession('sess-f', 'stream-f', true, e => events.push(e))
+    await vi.waitFor(() => { expect(fake.children.length).toBe(1) }, { timeout: 5000 })
+    const token = /const TOKEN = "([^"]+)";/.exec(fake.children[0]!.script)?.[1]
+    const send = (body: unknown) => fetch(`http://127.0.0.1:${port}/ingest`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    })
+    const tabs = [
+      { label: 'p1', title: '登录', url: 'http://127.0.0.1:5666/auth/login', active: false },
+      { label: 'p2', title: '前端路由', url: 'http://127.0.0.1:5666/sys/menu/routeList', active: true },
+    ]
+
+    const first = await send({ type: 'frame', pageLabel: 'p1', tabs, data: 'AAAA', at: Date.now() })
+    expect(await first.json()).toEqual({ stop: false })
+    expect(service.stateFor('sess-f').status).toBe('live')
+    expect(events.filter(e => e.type === 'frame').length).toBe(1)
+
+    // The agent moved to p2 on its own; with no pinned tab the preview must be told to switch.
+    internals.updateTabsFromToolResult(internals.records.get('sess-f'), { pageLabel: 'p2', spaceName: 'gaia-x', tabs })
+    expect(service.stateFor('sess-f').activePageLabel).toBe('p2')
+    expect(await (await send({ type: 'heartbeat', pageLabel: 'p1', tabs, at: Date.now() })).json())
+      .toEqual({ stop: false, switchPageLabel: 'p2' })
+
+    // Frames stopped but the worker still heartbeats: "operating" must not keep claiming a live picture.
+    internals.records.get('sess-f')!.lastFrameAt = Date.now() - 60_000
+    internals.reap()
+    expect(service.stateFor('sess-f').status).toBe('degraded')
+    expect(service.stateFor('sess-f').statusDetail).toContain('no frame for')
+  })
+
   it('records action lifecycle, persists history, and restores non-running statuses', async () => {
     const rootDir = mkdtempSync(join(tmpdir(), 'gaia-webauto-hist-'))
     dirs.push(rootDir)

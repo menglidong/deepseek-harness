@@ -54,6 +54,8 @@ export function apply(ctx: Context): void {
     yield ctx.slots.register({ name: 'tool.call.toolview', key: 'web_open', locale: NS }, WebAutomationToolView)
     yield ctx.slots.register({ name: 'tool.call.toolview', key: 'web_evaluate', locale: NS }, WebAutomationToolView)
     yield ctx.slots.register({ name: 'tool.call.toolview', key: 'web_snapshot', locale: NS }, WebAutomationToolView)
+    yield ctx.slots.register({ name: 'tool.call.toolview', key: 'web_screenshot', locale: NS }, WebAutomationToolView)
+    yield ctx.slots.register({ name: 'tool.call.toolview', key: 'web_console', locale: NS }, WebAutomationToolView)
   })
 
   // One global event stream: auto-open the tab on a session's first built-in browser tool call.
