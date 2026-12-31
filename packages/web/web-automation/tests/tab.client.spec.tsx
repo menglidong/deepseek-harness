@@ -75,7 +75,7 @@ describe('WebAutomationTab', () => {
 
   const tStub = ((key: string, vars?: Record<string, unknown>) => {
     let text = (zh as Record<string, string>)[key] ?? key
-    if (vars?.ms !== undefined) text = text.replace('{ms}', String(vars.ms))
+    for (const [name, value] of Object.entries(vars ?? {})) text = text.replace('{' + name + '}', String(value))
     return text
   }) as never
 
@@ -117,5 +117,41 @@ describe('WebAutomationTab', () => {
       source.emit({ type: 'action-upsert', action: { ...row, id: 'a2', durationMs: undefined, status: 'running', command: '() => 1' } })
     })
     expect(screen.getByText('执行中…')).toBeTruthy()
+  })
+
+  it('zooms the preview with the mouse wheel and resets on double click', () => {
+    const { container } = render(<WebAutomationTab sessionId="sess-zoom" t={tStub} />)
+    const source = FakeEventSource.instances[0]!
+    act(() => { source.emit({ type: 'init', state: sampleState, actions: [row] }) })
+    act(() => { source.emit({ type: 'frame', data: 'FRAME_Z', at: 1, pageLabel: 'p1' }) })
+    for (const item of [...rafCallbacks]) item.cb(1)
+    rafCallbacks = []
+
+    const img = container.querySelector('img') as HTMLImageElement
+    const stage = img.parentElement as HTMLElement
+    // Dispatch the wheel natively so the handler's exact input shape stays explicit.
+    const wheel = (deltaY: number) => {
+      const event = new Event('wheel', { bubbles: true, cancelable: true }) as Event & { deltaY: number }
+      event.deltaY = deltaY
+      act(() => { stage.dispatchEvent(event) })
+    }
+    // Fit mode carries no inline width; the wheel handler is bound natively so preventDefault works.
+    expect(img.getAttribute('style')).not.toContain('width')
+
+    wheel(-100)
+    expect(img.getAttribute('style')).toContain('width: 115%')
+    expect(container.textContent).toContain('放大 115%')
+
+    wheel(-100)
+    expect(img.getAttribute('style')).toContain('width: 132%')
+
+    fireEvent.doubleClick(stage)
+    expect(img.getAttribute('style')).not.toContain('width')
+    expect(container.textContent).not.toContain('放大')
+
+    // Wheel down clamps at fit instead of shrinking the picture below the panel.
+    wheel(100)
+    wheel(100)
+    expect(img.getAttribute('style')).not.toContain('width')
   })
 })

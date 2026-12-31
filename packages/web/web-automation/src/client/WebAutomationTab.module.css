@@ -118,6 +118,32 @@
   object-fit: contain;
 }
 
+/* Zoomed preview: the image keeps its own pixel box and the stage scrolls/pans instead of letterboxing. */
+.stageZoomed {
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: auto;
+  cursor: grab;
+}
+
+.stageZoomed:active {
+  cursor: grabbing;
+}
+
+.frameZoomed {
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  object-fit: unset;
+}
+
+.zoomHint {
+  margin: 0 12px 4px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 .overlay {
   position: absolute;
   inset: 0;

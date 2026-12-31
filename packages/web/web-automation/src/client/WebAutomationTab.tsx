@@ -1,6 +1,7 @@
 /** Right-Sidebar tab: live ego screenshot view, status/chips, and action log table. */
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import { IconGlobeOutlineRegular, IconPlayOutlineRegular, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
@@ -121,6 +122,46 @@ export function WebAutomationTab({ sessionId, t }: TabProps) {
   const imgRef = useRef<HTMLImageElement | null>(null)
   const rafRef = useRef<number | null>(null)
   const pendingFrameRef = useRef<string | null>(null)
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  const [zoom, setZoom] = useState(1)
+
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    // Passive-by-default React onWheel cannot preventDefault, so bind natively: plain wheel zooms the
+    // preview instead of scrolling the panel column, and zoomed-in frames are panned by dragging.
+    const onWheel = (event: WheelEvent) => {
+      if (!event.deltaY) return
+      event.preventDefault()
+      const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15
+      setZoom(prev => Math.min(8, Math.max(1, Math.round(prev * factor * 1000) / 1000)))
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+    }
+  }, [])
+
+  const handlePanStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const el = stageRef.current
+    if (!el || zoom <= 1) return
+    panRef.current = { x: event.clientX, y: event.clientY, left: el.scrollLeft, top: el.scrollTop }
+    el.setPointerCapture(event.pointerId)
+  }
+  const handlePanMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const el = stageRef.current
+    const pan = panRef.current
+    if (!el || !pan) return
+    el.scrollLeft = pan.left - (event.clientX - pan.x)
+    el.scrollTop = pan.top - (event.clientY - pan.y)
+  }
+  const handlePanEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    panRef.current = null
+    stageRef.current?.releasePointerCapture(event.pointerId)
+  }
+  // Rounded once here so the inline width and the badge never carry float noise like 114.99999999999999%.
+  const zoomPercent = Math.round(zoom * 100)
 
   useEffect(() => {
     const streamId = (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`)
@@ -251,8 +292,28 @@ export function WebAutomationTab({ sessionId, t }: TabProps) {
         </div>
       ) : null}
 
-      <div className={css.stage}>
-        <img ref={imgRef} className={css.frame} alt="" style={{ display: hasFrame ? 'block' : 'none' }} />
+      {zoom > 1 && hasFrame ? (
+        <div className={css.zoomHint}>
+          {t('zoom.badge', { scale: String(zoomPercent) })} · {t('zoom.hint')}
+        </div>
+      ) : null}
+      <div
+        ref={stageRef}
+        className={zoom > 1 ? `${css.stage} ${css.stageZoomed}` : css.stage}
+        onPointerDown={handlePanStart}
+        onPointerMove={handlePanMove}
+        onPointerUp={handlePanEnd}
+        onPointerCancel={handlePanEnd}
+        onDoubleClick={() => {
+          setZoom(1)
+        }}
+      >
+        <img
+          ref={imgRef}
+          className={zoom > 1 ? `${css.frame} ${css.frameZoomed}` : css.frame}
+          alt=""
+          style={{ display: hasFrame ? 'block' : 'none', width: zoom > 1 ? `${zoomPercent}%` : undefined }}
+        />
         {!hasFrame ? (
           <div className={css.overlay}>
             <IconGlobeOutlineRegular size={28} />
