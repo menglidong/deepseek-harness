@@ -16,13 +16,13 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseTenantPublicKeys, verifyTenantProfileBundle } from '../src/tenant-profile.ts'
+import { brandIdentityFromProfile } from './desktop-brand-identity.mjs'
 
 const KEY_ID_RE = /^[A-Za-z0-9._-]{1,64}$/u
 const REQUEST_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
 const CUSTOMER_CODE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/u
 const BUILD_VERSION_RE = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,127}$/u
 const SHA256_RE = /^[a-f0-9]{64}$/u
-const APP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
 const HOST_RE = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$/u
 const MAX_REQUEST_BYTES = 256 * 1024
 
@@ -116,6 +116,12 @@ export interface CustomerBuildOutputs {
   readonly buildVersion: string
   readonly productVersion: string
   readonly appId: string
+  readonly productName: string
+  readonly protocolName: string
+  readonly protocolScheme: string
+  readonly userDataName: string
+  readonly profileDirName: string
+  readonly artifactPrefix: string
   readonly cdnHost: string
   readonly updateChannel: string
   readonly configHash: string
@@ -167,8 +173,7 @@ export function evaluateCustomerBuildRequest(request: CustomerBuildRequest, prod
     throw new Error(`customer request: buildVersion suffix must be "${request.customerCode}.<configVersion>", got ${JSON.stringify(suffix)}`)
   }
 
-  const appId = manifest.brand.appId?.trim() || 'com.gaia.dsh'
-  if (!APP_ID_RE.test(appId)) throw new Error('customer request: brand.appId is not a valid application id')
+  const identity = brandIdentityFromProfile(manifest)
   const originValue = manifest.distribution.feedOrigin ?? manifest.runtime.origin
   let cdnHost: string
   try {
@@ -183,7 +188,13 @@ export function evaluateCustomerBuildRequest(request: CustomerBuildRequest, prod
     customerCode: request.customerCode,
     buildVersion: request.buildVersion,
     productVersion,
-    appId,
+    appId: identity.appId,
+    productName: identity.productName,
+    protocolName: identity.protocolName,
+    protocolScheme: identity.protocolScheme,
+    userDataName: identity.userDataName,
+    profileDirName: identity.profileDirName,
+    artifactPrefix: identity.artifactPrefix,
     cdnHost,
     updateChannel: manifest.distribution.channel,
     configHash: manifest.configHash,
@@ -216,6 +227,12 @@ const ENV_KEYS: readonly [keyof CustomerBuildOutputs, string][] = [
   ['buildVersion', 'BUILD_VERSION'],
   ['productVersion', 'PRODUCT_VERSION'],
   ['appId', 'APP_ID'],
+  ['productName', 'PRODUCT_NAME'],
+  ['protocolName', 'PROTOCOL_NAME'],
+  ['protocolScheme', 'PROTOCOL_SCHEME'],
+  ['userDataName', 'USER_DATA_NAME'],
+  ['profileDirName', 'PROFILE_DIR_NAME'],
+  ['artifactPrefix', 'ARTIFACT_PREFIX'],
   ['cdnHost', 'CDN_HOST'],
   ['updateChannel', 'UPDATE_CHANNEL'],
   ['configHash', 'CONFIG_HASH'],
@@ -316,6 +333,10 @@ export function main(argv: readonly string[] = process.argv.slice(2)): CustomerB
     projectKey: outputs.projectKey,
     buildVersion: outputs.buildVersion,
     appId: outputs.appId,
+    productName: outputs.productName,
+    protocolScheme: outputs.protocolScheme,
+    userDataName: outputs.userDataName,
+    artifactPrefix: outputs.artifactPrefix,
     cdnHost: outputs.cdnHost,
     updateChannel: outputs.updateChannel,
     embedPackager: outputs.embedPackager,

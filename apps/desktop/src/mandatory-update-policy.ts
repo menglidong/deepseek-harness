@@ -10,6 +10,7 @@ export interface DesktopPolicyIdentity {
   readonly bundledDshVersion: string
   readonly arch: 'x64' | 'arm64'
   readonly channel: 'nightly' | 'stable' | 'develop'
+  readonly projectKey?: string
 }
 
 /** Validated deployment choices; test authentication is explicitly enabled, never inferred from a redirect. */
@@ -159,6 +160,9 @@ export class DesktopMandatoryUpdatePolicy {
   ) {
     if (valid(this.client().version) === null || valid(identity.bundledDshVersion) === null
       || (identity.platform === 'linux' && identity.arch !== 'x64')) throw new Error('desktop policy: invalid installed client identity')
+    if (identity.projectKey !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(identity.projectKey)) {
+      throw new Error('desktop policy: invalid projectKey')
+    }
   }
 
   /** Platform headers for one check; the calling UI's language and UTC offset are read now. */
@@ -196,6 +200,7 @@ export class DesktopMandatoryUpdatePolicy {
       try {
         const url = new URL('/api/v0/check_client_update', this.config.origin)
         url.searchParams.set('scenario', scenario)
+        if (this.identity.projectKey !== undefined) url.searchParams.set('project_key', this.identity.projectKey)
         const response = await this.request(url, { headers: this.requestHeaders(channel), signal: controller.signal,
           credentials: this.config.authentication === 'feishu-test' ? 'include' : 'omit', cache: 'no-store', redirect: 'error' })
         const body: unknown = await response.json()

@@ -43,7 +43,12 @@ function manifest(overrides: Record<string, unknown> = {}): Record<string, unkno
     configVersion: 2,
     configHash: 'a'.repeat(64),
     baseCompatRange: '*',
-    brand: { productName: 'Acme 助手', companyName: 'Acme 公司', appId: 'com.acme.harness' },
+    brand: {
+      productName: 'Acme 助手',
+      companyName: 'Acme 公司',
+      appId: 'com.acme.harness',
+      protocol: { name: 'Acme', scheme: 'acme' },
+    },
     runtime: {
       origin: 'https://dsh.acme.com',
       baseURL: 'https://dsh.acme.com/anthropic',
@@ -113,6 +118,12 @@ describe('customer build request verification', () => {
       buildVersion: `${productVersion}-acme.2`,
       productVersion,
       appId: 'com.acme.harness',
+      productName: 'Acme 助手',
+      protocolName: 'Acme',
+      protocolScheme: 'acme',
+      userDataName: 'acme-dsh-desktop',
+      profileDirName: 'acme-dsh',
+      artifactPrefix: 'acme',
       cdnHost: 'dsh.acme.com',
       updateChannel: 'stable',
       configHash: 'a'.repeat(64),
@@ -138,6 +149,30 @@ describe('customer build request verification', () => {
     }), productVersion)
     expect(outputs.cdnHost).toBe('cdn.acme.com:8443')
     expect(outputs.updateChannel).toBe('nightly')
+  })
+
+  it('requires a customer identity that can coexist with GAIA on one machine', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const make = (brand: Record<string, unknown>) => {
+      const bundleJson = signedBundle(privateKey, manifest({ brand }))
+      return makeRequest({ bundleJson, publicKeys: { 'acme-key': publicBase64 } })
+    }
+    const baseBrand = {
+      productName: 'Acme 助手', companyName: 'Acme 公司', appId: 'com.acme.harness',
+      protocol: { name: 'Acme', scheme: 'acme' },
+    }
+    expect(() => evaluateCustomerBuildRequest(make({ ...baseBrand, appId: undefined }), productVersion))
+      .toThrow(/brand\.appId/u)
+    expect(() => evaluateCustomerBuildRequest(make({ ...baseBrand, appId: 'com.gaia.dsh' }), productVersion))
+      .toThrow(/must differ from GAIA/u)
+    expect(() => evaluateCustomerBuildRequest(make({ ...baseBrand, protocol: undefined }), productVersion))
+      .toThrow(/brand\.protocol\.scheme is required/u)
+    expect(() => evaluateCustomerBuildRequest(make({ ...baseBrand, protocol: { scheme: 'gaia' } }), productVersion))
+      .toThrow(/must differ from GAIA/u)
+    expect(() => evaluateCustomerBuildRequest(make({ ...baseBrand, productName: 'GAIA' }), productVersion))
+      .toThrow(/must differ from GAIA/u)
+    expect(() => evaluateCustomerBuildRequest(make({ ...baseBrand, productName: 'Acme/Bad' }), productVersion))
+      .toThrow(/unsafe for Windows/u)
   })
 
   it('rejects version, customer, key, hash and tamper mismatches', () => {
@@ -187,6 +222,11 @@ describe('customer build request verification', () => {
     expect(envText).toContain('CUSTOMER_CODE=acme\n')
     expect(envText).toContain(`BUILD_VERSION=${productVersion}-acme.2\n`)
     expect(envText).toContain('APP_ID=com.acme.harness\n')
+    expect(envText).toContain('PRODUCT_NAME=Acme 助手\n')
+    expect(envText).toContain('PROTOCOL_SCHEME=acme\n')
+    expect(envText).toContain('USER_DATA_NAME=acme-dsh-desktop\n')
+    expect(envText).toContain('PROFILE_DIR_NAME=acme-dsh\n')
+    expect(envText).toContain('ARTIFACT_PREFIX=acme\n')
     expect(envText).toContain('CDN_HOST=dsh.acme.com\n')
     expect(envText).toContain('EMBED_PACKAGER=true\n')
     expect(envText).toContain('ENABLED_BUNDLES_JSON=["@deepseek-ai/dsh-timeline"]\n')

@@ -82,8 +82,12 @@ function buildEnv({ nodeExe, extra = {} }) {
 function envWindowsContent({ cfg }) {
   const origin = cfg.distribution.feedOrigin || cfg.runtime.origin
   const cdn = new URL(origin).host
+  const appId = String(cfg.brand.appId || '').trim()
+  if (appId === '') throw new Error('项目配置缺少 brand.appId；客户构建需要独立应用标识，不能回落 GAIA')
+  const scheme = String(cfg.brand.protocol?.scheme || '').trim()
+  if (scheme === '') throw new Error('项目配置缺少 brand.protocol.scheme；客户构建需要独立协议，不能占用 gaia://')
   return [
-    `DSH_DESKTOP_APP_ID=${cfg.brand.appId || 'com.gaia.dsh'}`,
+    `DSH_DESKTOP_APP_ID=${appId}`,
     'DSH_DESKTOP_AUTO_UPDATE_ENV=production',
     'DSH_DESKTOP_UNSIGNED_UPDATE_FEED=1',
     `DOWNLOAD_PROD_ORIGIN=https://${cdn}`,
@@ -242,6 +246,7 @@ export async function runBuildLocal({ flags, helper }) {
     extra: {
       DSH_PLATFORM_BUILD_VERSION: buildVersion,
       DSH_DESKTOP_ALLOW_PLATFORM_VERSION: '1',
+      DSH_TENANT_BRANDED_IDENTITY: '1',
       DSH_TENANT_PUBLIC_KEYS: publicKeysJson,
       DSH_TENANT_PROFILE_B64: Buffer.from(bundleText, 'utf8').toString('base64'),
       DSH_TELEMETRY_DISABLED: '1',

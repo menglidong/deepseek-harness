@@ -1,4 +1,5 @@
 import { readInstallerLocales, renderInstallerStrings } from './installer-locales.mjs'
+import { renderInstallerBrandDefines, resolveDesktopBrandIdentity } from './desktop-brand-identity.mjs'
 import { officePackageDirectories } from '../../../scripts/libreoffice-packages.mjs'
 import { sharedTextureAddonNames, verifySharedTextureAddons } from './verify-shared-texture.mjs'
 import { X509Certificate } from 'node:crypto'
@@ -120,6 +121,10 @@ export function createElectronBuilderConfig(
   preparedRuntime = undefined,
 ) {
   const appId = resolveDesktopAppId(env)
+  const brandIdentity = resolveDesktopBrandIdentity(env)
+  if (brandIdentity.branded && brandIdentity.appId !== appId) {
+    throw new Error(`desktop package: DSH_DESKTOP_APP_ID ${appId} does not match verified tenant brand.appId ${brandIdentity.appId}`)
+  }
   const target = resolveDesktopBuildTarget(env, hostPlatform, hostArch)
   const { platform: resolvedPlatform, arch: resolvedArch } = desktopTargetPlatform(target)
   if (env.DSH_DESKTOP_UNSIGNED !== undefined && !['0', '1'].includes(env.DSH_DESKTOP_UNSIGNED)) {
@@ -184,21 +189,22 @@ export function createElectronBuilderConfig(
   const packaged = resolveDesktopBuildCommit(env)
   return {
     appId,
-    protocols: [{ name: 'GAIA', schemes: ['gaia'] }],
+    protocols: [{ name: brandIdentity.protocolName, schemes: [brandIdentity.protocolScheme] }],
     extraMetadata: {
-      // Keep userData and updater cache isolated from the official DeepSeek Harness install.
-      name: 'gaia-dsh-desktop',
+      // Keep userData and updater cache isolated from the official DeepSeek Harness and GAIA installs.
+      name: brandIdentity.userDataName,
       dshDesktopAppId: appId,
+      ...(brandIdentity.branded ? { dshTenantProfileDir: brandIdentity.profileDirName } : {}),
       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
       ...buildVersion === productVersion ? {} : { version: buildVersion },
       ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
     },
-    productName: 'GAIA',
+    productName: brandIdentity.productName,
     // The default copyright uses author.name; this line names the product instead.
     copyright: `Copyright © ${new Date().getFullYear()} \${productName}`,
     // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
-    artifactName: `gaia-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
+    artifactName: `${brandIdentity.artifactPrefix}-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
     directories: { output: output.directory },
     asar: true,
     electronDist: buildPaths.electron,
@@ -210,7 +216,10 @@ export function createElectronBuilderConfig(
         '-OutputDirectory', join(buildPaths.root, 'installer-ui')], {
         env: scrubWindowsSigningEnvironment(env), windowsHide: true,
       })
-      await writeFile(join(buildPaths.root, 'installer-ui', 'strings.nsh'), renderInstallerStrings(readInstallerLocales()), 'utf8')
+      const installerUi = join(buildPaths.root, 'installer-ui')
+      await writeFile(join(installerUi, 'strings.nsh'),
+        `${renderInstallerBrandDefines(brandIdentity)}${renderInstallerStrings(readInstallerLocales(), { brandName: brandIdentity.productName })}`,
+        'utf8')
       if (windowsSigner !== undefined) {
         await windowsSigner({ path: join(buildPaths.root, 'installer-ui', 'window-frame.dll'), hash: 'sha256', isNest: false })
       }
@@ -252,7 +261,7 @@ export function createElectronBuilderConfig(
       // macOS matches the application locale against this bundle, not Electron Framework resources.
       extendInfo: {
         CFBundleLocalizations: ['en', 'zh_CN', 'ja', 'es', 'fr', 'de', 'ru', 'pt'],
-        NSMicrophoneUsageDescription: 'GAIA uses your microphone to transcribe speech into message drafts.',
+        NSMicrophoneUsageDescription: `${brandIdentity.productName} uses your microphone to transcribe speech into message drafts.`,
       },
       // Ad-hoc signing keeps the modified Electron executable runnable without a Developer ID.
       identity: unsigned ? '-' : macOSSigning?.signingIdentity,
@@ -327,6 +336,7 @@ export function createElectronBuilderConfig(
     },
     win: {
       icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
+      ...(brandIdentity.branded ? { executableName: brandIdentity.executableName } : {}),
       forceCodeSigning: !unsigned,
       signtoolOptions: {
         sign: windowsSigner,
@@ -339,7 +349,7 @@ export function createElectronBuilderConfig(
     ...(resolvedPlatform === 'linux' ? { toolsets: { appimage: '1.0.3' } } : {}),
     linux: {
       syncDesktopName: true,
-      executableName: 'gaia',
+      executableName: brandIdentity.branded ? brandIdentity.executableName : 'gaia',
       executableArgs: [],
       icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
       category: 'Development',

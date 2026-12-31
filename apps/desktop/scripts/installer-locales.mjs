@@ -62,10 +62,14 @@ export function readInstallerLocales(directory = defaultDirectory) {
 /**
  * Generate guarded NSIS LangString declarations from validated JSON resources.
  * @param {ReturnType<typeof readInstallerLocales>} locales - Resources for all languages or one isolated native-test build.
+ * @param {{ brandName?: string }} [options] - Optional brand name substituted for the built-in GAIA name.
  * @returns {string} UTF-8 NSIS source, with literal dollar signs, quotes and line breaks escaped.
  */
-export function renderInstallerStrings(locales) {
-  const escape = (/** @type {string} */ text) => text.replace(/\$|"|\r|\n/gu, character => ({ '$': '$$', '"': '$\\"', '\r': '$\\r', '\n': '$\\n' })[character])
+export function renderInstallerStrings(locales, options = {}) {
+  const brand = typeof options.brandName === 'string' ? options.brandName.trim() : ''
+  const brandName = brand === '' ? 'GAIA' : brand
+  const escape = (/** @type {string} */ text) => text.replaceAll('GAIA', brandName)
+    .replace(/\$|"|\r|\n/gu, character => ({ '$': '$$', '"': '$\\"', '\r': '$\\r', '\n': '$\\n' })[character])
   return '; Generated from installer/locales/*.json.\n' + locales.map(locale =>
     `!ifdef LANG_${locale.nsisLanguage}\n` + Object.entries(locale.strings).map(([key, text]) =>
       `LangString ${key} \${LANG_${locale.nsisLanguage}} "${escape(text)}"\n`).join('') + '!endif\n').join('')

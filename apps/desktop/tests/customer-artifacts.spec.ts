@@ -28,52 +28,102 @@ interface FakeAsarNode {
   offset?: number
 }
 
-/** Build a minimal asar archive whose header contains the given relative file paths. */
-function writeFakeAsar(path: string, filePaths: readonly string[]): void {
+/** Build a minimal asar archive with real entry contents. */
+function writeFakeAsar(path: string, entries: Record<string, string>): void {
   const header: FakeAsarNode = { files: {} }
-  for (const rel of filePaths) {
+  const contents: Buffer[] = []
+  let offset = 0
+  for (const [rel, text] of Object.entries(entries)) {
     const segments = rel.split('/')
     let node: FakeAsarNode = header
-    for (const segment of segments) {
+    for (const segment of segments.slice(0, -1)) {
       node.files ??= {}
       if (!(segment in node.files)) node.files[segment] = { files: {} }
       node = node.files[segment] as FakeAsarNode
     }
-    node.size = 1
-    node.offset = 0
-    delete node.files
+    const last = segments[segments.length - 1] as string
+    const bytes = Buffer.from(text, 'utf8')
+    node.files ??= {}
+    node.files[last] = { size: bytes.length, offset }
+    offset += bytes.length
+    contents.push(bytes)
   }
   let json = JSON.stringify(header)
   while (json.length < 64) json += ' '
   const headerBytes = Buffer.from(json, 'utf8')
-  const raw = Buffer.alloc(16 + headerBytes.length)
+  const padding = (4 - ((16 + headerBytes.length) % 4)) % 4
+  const raw = Buffer.alloc(16 + headerBytes.length + padding + offset)
   raw.writeUInt32LE(4, 0)
   raw.writeUInt32LE(headerBytes.length + 4, 4)
   raw.writeUInt32LE(4, 8)
   raw.writeUInt32LE(headerBytes.length, 12)
   headerBytes.copy(raw, 16)
+  let position = 16 + headerBytes.length + padding
+  for (const bytes of contents) {
+    bytes.copy(raw, position)
+    position += bytes.length
+  }
   writeFileSync(path, raw)
 }
 
-function makeUnpacked(options: { bundleText: string; keyId?: string; skillPresent: boolean }): string {
+function sampleBundle(overrides: { manifest?: Record<string, unknown> } = {}): string {
+  const manifest = {
+    schemaVersion: 1,
+    projectKey: 'acme',
+    brand: {
+      productName: 'Acme 助手',
+      companyName: 'Acme 公司',
+      appId: 'com.acme.harness',
+      protocol: { name: 'Acme', scheme: 'acme' },
+    },
+    ...overrides.manifest,
+  }
+  const payloadJson = JSON.stringify({ 'tenant-profile.json': JSON.stringify(manifest, null, 2) })
+  return JSON.stringify({
+    schemaVersion: 1,
+    algorithm: 'ed25519',
+    sha256: '0'.repeat(64),
+    signature: 'ed25519:acme-key:AAAA',
+    payloadJson,
+  }, null, 2)
+}
+
+function makeUnpacked(options: {
+  bundleText: string
+  keyId?: string
+  skillPresent: boolean
+  packageName?: string
+  appId?: string
+  profileDirName?: string
+  executableName?: string
+}): string {
   const dir = tempDir('dsh-customer-unpacked-')
   const resources = join(dir, 'resources')
   mkdirSync(resources, { recursive: true })
   writeFileSync(join(resources, 'tenant-profile.json'), options.bundleText, 'utf8')
   writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ [options.keyId ?? 'acme-key']: 'AAAA' }), 'utf8')
-  const files: string[] = ['package.json', 'lib/main.js']
-  if (options.skillPresent) {
-    files.push('dsh/node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-packager/SKILL.md')
-    files.push('dsh/node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-packager/scripts/dsh-packager/bin/dsh-packager.mjs')
+  writeFileSync(join(dir, `${options.executableName ?? 'acme'}.exe`), '')
+  const entries: Record<string, string> = {
+    'package.json': JSON.stringify({
+      name: options.packageName ?? 'acme-dsh-desktop',
+      dshDesktopAppId: options.appId ?? 'com.acme.harness',
+      dshTenantProfileDir: options.profileDirName ?? 'acme-dsh',
+      version: '0.4.0-alpha.1-acme.2',
+    }),
+    'lib/main.js': '// main\n',
   }
-  writeFakeAsar(join(resources, 'app.asar'), files)
+  if (options.skillPresent) {
+    entries['dsh/node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-packager/SKILL.md'] = '# skill\n'
+    entries['dsh/node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-packager/scripts/dsh-packager/bin/dsh-packager.mjs'] = '//\n'
+  }
+  writeFakeAsar(join(resources, 'app.asar'), entries)
   return dir
 }
 
 describe('verify packaged customer artifacts', () => {
-  const bundleText = '{"schemaVersion":1,"bundle":"acme"}'
+  const bundleText = sampleBundle()
 
-  it('passes when profile bytes, key id and embedded skill match', () => {
+  it('passes when profile bytes, key id, identity and embedded skill match', () => {
     const unpacked = makeUnpacked({ bundleText, skillPresent: true })
     const result = verifyCustomerArtifacts({
       unpackedDir: unpacked,
@@ -86,6 +136,29 @@ describe('verify packaged customer artifacts', () => {
     expect(result.bundleSha256).toBe(result.tenantProfileSha256)
     expect(result.publicKeyIds).toEqual(['acme-key'])
     expect(result.modulesEnabledBundles).toBe(1)
+    expect(result).toMatchObject({
+      productName: 'Acme 助手',
+      appId: 'com.acme.harness',
+      protocolScheme: 'acme',
+      userDataName: 'acme-dsh-desktop',
+      profileDirName: 'acme-dsh',
+      executableName: 'acme',
+    })
+  })
+
+  it('fails when the packaged identity does not match the signed profile', () => {
+    const keepGaiaName = makeUnpacked({ bundleText, skillPresent: true, packageName: 'gaia-dsh-desktop' })
+    expect(() => verifyCustomerArtifacts({ unpackedDir: keepGaiaName, bundleText, keyId: 'acme-key', embedPackager: true }))
+      .toThrow(/package name is "gaia-dsh-desktop"; expected acme-dsh-desktop/u)
+    const keepGaiaId = makeUnpacked({ bundleText, skillPresent: true, appId: 'com.gaia.dsh' })
+    expect(() => verifyCustomerArtifacts({ unpackedDir: keepGaiaId, bundleText, keyId: 'acme-key', embedPackager: true }))
+      .toThrow(/appId is "com\.gaia\.dsh"; expected com\.acme\.harness/u)
+    const wrongExecutable = makeUnpacked({ bundleText, skillPresent: true, executableName: 'gaia' })
+    expect(() => verifyCustomerArtifacts({ unpackedDir: wrongExecutable, bundleText, keyId: 'acme-key', embedPackager: true }))
+      .toThrow(/packaged executable missing/u)
+    const sharedProfileDir = makeUnpacked({ bundleText, skillPresent: true, profileDirName: 'gaia-dsh' })
+    expect(() => verifyCustomerArtifacts({ unpackedDir: sharedProfileDir, bundleText, keyId: 'acme-key', embedPackager: true }))
+      .toThrow(/tenant profile dir is "gaia-dsh"; expected acme-dsh/u)
   })
 
   it('fails when the skill presence contradicts embedPackager', () => {

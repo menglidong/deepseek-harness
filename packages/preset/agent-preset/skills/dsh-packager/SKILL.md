@@ -25,11 +25,37 @@ metadata:
 |---|---|---|
 | 客户编码 `customerCode` | 小写字母数字 `_` `-`，最长 64；决定 `customVersion` 前缀与默认 projectKey | `acme` |
 | 展示名 `displayName` | 项目显示名 | `Acme 公司` |
-| 产品名 `brand.productName` / 公司名 `brand.companyName` | 品牌文案 | `Acme 助手` / `Acme 公司` |
+| 产品名 `brand.productName` / 公司名 `brand.companyName` | 品牌文案；`productName` 不能为 `GAIA`，含 Windows 非法字符会报错 | `Acme 助手` / `Acme 公司` |
+| 应用标识 `brand.appId` | **必填**，反向域名格式，不能复用 `com.gaia.dsh` | `com.acme.dsh` |
+| 唤醒协议 `brand.protocol.scheme` / `name` | **必填**，小写 URI scheme，不能复用 `gaia` | `acme` / `Acme 助手` |
 | 运行时地址 `runtime.origin` | 客户使用的网关 origin（HTTP(S) 纯 origin） | `https://api.acme.com` |
 | 分发模式 `distribution.mode` | `offline` / `public-feed`（需 `feedProjectKey`）/ `self-hosted` | `self-hosted` |
 | 基座版本 `baseVersion` | 当前基座，如 `0.4.0-alpha.1-base.21` | 同左 |
 | 模块勾选 | 第 3 步清单里用户勾选的模块 id | 见 `selection.json` |
+
+### 1.1 客户版与 GAIA 本机共存（身份隔离）
+
+客户构建默认按「独立安装身份」打包，可与本机 GAIA 同时安装、同时运行，互不覆盖安装目录/快捷方式/用户数据/协议：
+
+| 项 | GAIA（本机自用，保持不变） | 客户构建（由项目配置派生） | 示例（acme） |
+|---|---|---|---|
+| 显示名/快捷方式 | `GAIA` | `brand.productName` | `Acme 助手` |
+| 应用标识（卸载项 GUID/NSIS appId） | `com.gaia.dsh` | `brand.appId`（必填） | `com.acme.dsh` |
+| 安装目录与 exe | `gaia.exe` / `%LOCALAPPDATA%\Programs\gaia` | `<projectKey 去下划线>-` 前缀 | `acme.exe` / `%LOCALAPPDATA%\Programs\acme` |
+| Electron userData / 更新缓存 | `%APPDATA%\gaia-dsh-desktop` | `%APPDATA%\<projectKey>-dsh-desktop` | `%APPDATA%\acme-dsh-desktop` |
+| 唤醒协议 | `gaia://` | `brand.protocol.scheme://` | `acme://` |
+| 租户配置引导目录 | `%APPDATA%\gaia-dsh\` / `%ProgramData%\gaia-dsh\` | `%APPDATA%\<projectKey>-dsh\` | `%APPDATA%\acme-dsh\` |
+| 业务数据目录 | `~/.gaia`、`~/.gaia-agents` | `brand.dataDirs` | `~/.acme`、`~/.acme-agents` |
+| 安装包文件名前缀 | `gaia-` | `<projectKey>-` | `acme-` |
+
+要点：
+- `project init` 会按客户编码自动生成 `brand.appId = com.<slug>.dsh`、`brand.protocol = { name: productName, scheme: <slug 或 dsh-slug> }`；手改配置时也必须保留这两个字段且不能与 GAIA 冲突，否则 `project validate`/`pack` 直接报错。
+- 客户版构建使用 `DSH_TENANT_BRANDED_IDENTITY=1`（`build-local` 与云端 workflow 已内置），GAIA 自身构建不启用该开关，故本机 GAIA 包身份不变。
+- 客户版 `extraMetadata` 会写入 `dshTenantProfileDir=<projectKey>-dsh`，运行时按它查找/落盘引导配置包，不会误读本机 GAIA 的 `gaia-dsh\tenant-profile.json`。
+- 分发与更新：`offline` 关闭自动更新/策略查询；`public-feed` 必须填写 `distribution.feedProjectKey`（小写字母数字 `_` `-`，1–64 位，如 `acme`），feed 地址为 `<feedOrigin>/dsh-desk/feeds/<feedProjectKey>/<target>/`，策略请求附带 `project_key=<feedProjectKey>`；`self-hosted` 或不填 `feedProjectKey` 仍走 GAIA 旧路径 `/dsh-desk/feeds/<target>/`。
+  - 网关现已支持 GAIA 与客户版共用同一 origin（如 `https://dsh-gateway.mldong.com`）：GAIA 上传发布/策略 `project_key` 留空（legacy），客户版上传发布填对应 `project_key` 且 `/admin/policy` 用同一项目键保存强制更新文案；两边 feed、二进制与策略互不串。
+  - 仍未部署该共享能力的旧网关只能走 legacy 路径，不能共用 origin；若网关版本未知，先核对 `gateway-contract.md` §8 或用独立 origin。客户版上传到网关 Releases 时必须填 `project_key`，否则会混入 GAIA legacy feed。
+- 当前尚未做图标替换与命令行管理隔离（详见方案文档）：若客户版与 GAIA 同时使用「安装命令行工具」功能，`gaia.cmd` 及对应注册表项可能冲突；普通桌面双击/安装/启动互不影响。
 
 ## 2. 初始化项目（仅首次）
 
@@ -40,7 +66,7 @@ node bin/dsh-packager.mjs project init --dir <项目目录> \
   --origin https://api.acme.com --base-version 0.4.0-alpha.1-base.21
 ```
 
-生成 `<项目目录>/project.json`（含 `config`：schemaVersion=1 完整配置）与 `selection.json`（默认勾选）。
+生成 `<项目目录>/project.json`（含 `config`：schemaVersion=1 完整配置、独立 `brand.appId` 与 `brand.protocol.scheme`）与 `selection.json`（默认勾选）。
 随后按第 1 步信息修改 `project.json`（如 `distribution.mode`、`runtime.apiKeyRoute`、`runtime.customProvider` 等；`customVersion` 保持 `<customerCode>.<rev>`）。
 
 若客户已有目录，直接读取其中的 `project.json` / `selection.json`。
@@ -104,7 +130,7 @@ node bin/dsh-packager.mjs build-local --project <项目目录> --repo G:/mldong-
 ```
 
 - 需要 Node 24（`D:\develop\nvm\v24.22.3`）、pnpm 11、PowerShell 7（`pwsh`）与 Visual Studio C++ build tools（`vswhere` + MSVC）；缺任一项会在预检直接报错，请改用构建主机/云端出包。需干净的 `dsh-build` 工作树（工具会检查，确认风险可加 `--allow-dirty`）。先跑 `--plan-only` 可只打印计划不构建。
-- 构建版本默认 `<dshVersion>-<customerCode>.<rev>`（如 `0.4.0-alpha.1-acme.1`），写 `DSH_PLATFORM_BUILD_VERSION`、`DSH_DESKTOP_ALLOW_PLATFORM_VERSION=1`、`DSH_TENANT_PUBLIC_KEYS`、`DSH_TENANT_PROFILE_B64`。
+- 构建版本默认 `<dshVersion>-<customerCode>.<rev>`（如 `0.4.0-alpha.1-acme.1`），写 `DSH_PLATFORM_BUILD_VERSION`、`DSH_DESKTOP_ALLOW_PLATFORM_VERSION=1`、`DSH_TENANT_BRANDED_IDENTITY=1`、`DSH_TENANT_PUBLIC_KEYS`、`DSH_TENANT_PROFILE_B64`。
 - 若勾选了 `packager:default`，构建前把本技能拷入 `packages/preset/agent-preset/skills/dsh-packager/`，构建后还原。
 - 产物收集到 `<项目目录>/dist/v<N>/installer/`（安装器 + 校验和 + 构建信息）。
 

@@ -206,6 +206,7 @@ jobs:
         shell: pwsh
         env:
           ELECTRON_BUILDER_CACHE: ${{ runner.temp }}/electron-builder-cache
+          DSH_TENANT_BRANDED_IDENTITY: '1'
         run: |
           $ErrorActionPreference = 'Stop'
           $env:DSH_PLATFORM_BUILD_VERSION = $env:BUILD_VERSION
@@ -259,6 +260,13 @@ jobs:
             customerCode = $env:CUSTOMER_CODE
             buildVersion = $env:BUILD_VERSION
             dshVersion = $env:PRODUCT_VERSION
+            appId = $env:APP_ID
+            productName = $env:PRODUCT_NAME
+            protocolName = $env:PROTOCOL_NAME
+            protocolScheme = $env:PROTOCOL_SCHEME
+            userDataName = $env:USER_DATA_NAME
+            profileDirName = $env:PROFILE_DIR_NAME
+            artifactPrefix = $env:ARTIFACT_PREFIX
             configHash = $env:CONFIG_HASH
             payloadSha256 = $env:PAYLOAD_SHA256
             bundleSha256 = $env:BUNDLE_SHA256

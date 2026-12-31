@@ -78,6 +78,18 @@ describe('mandatory update policy', () => {
     } })
   })
 
+  it('sends the project key only when the signed profile selects a shared feed project', async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json(clear))
+    const policy = new DesktopMandatoryUpdatePolicy(resolveDesktopPolicyConfig(deployment)!,
+      { ...identity, projectKey: 'acme' }, () => {}, request, () => client)
+    instances.push(policy)
+    await policy.check('launch')
+    expect((request.mock.calls[0]![0] as URL).href)
+      .toBe('https://policy.example.com/api/v0/check_client_update?scenario=launch&project_key=acme')
+    expect(() => new DesktopMandatoryUpdatePolicy(resolveDesktopPolicyConfig(deployment)!,
+      { ...identity, projectKey: '../bad' }, () => {}, request, () => client)).toThrow(/invalid projectKey/u)
+  })
+
   it('sends the language and UTC offset sampled for each check', async () => {
     let current = { ...client, locale: 'en', timezoneOffsetSeconds: -18_000 }
     const { policy, request } = fixture('anonymous', () => current)

@@ -8,6 +8,8 @@ import {
   defaultTenantProfilePaths,
   loadDesktopTenantProfile,
   parseTenantPublicKeys,
+  resolveDesktopProtocolScheme,
+  resolveTenantProfileDirectoryName,
   resolveTenantUpdateTarget,
   tenantFeedbackEnvironment,
   tenantIdentityEnvironment,
@@ -118,13 +120,17 @@ describe('desktop tenant profile', () => {
     })
     expect(loaded).toBeDefined()
     expect(loaded?.manifest.projectKey).toBe('acme')
+    expect(loaded?.manifest.brand.protocol).toEqual({ name: 'Acme', scheme: 'dsh' })
+    expect(resolveDesktopProtocolScheme(loaded)).toBe('dsh')
+    expect(resolveDesktopProtocolScheme(undefined)).toBe('gaia')
     expect(loaded?.manifest.runtime.origin).toBe('https://dsh.acme.com')
     expect(tenantUsesInsecureHttp(loaded)).toBe(false)
     expect(loaded?.update).toEqual({
       enabled: true,
-      feedUrl: 'https://dsh.acme.com/dsh-desk/feeds/win-x64/',
+      feedUrl: 'https://dsh.acme.com/dsh-desk/feeds/acme/win-x64/',
       channel: 'stable',
       policyOrigin: 'https://dsh.acme.com',
+      projectKey: 'acme',
     })
     expect(loaded?.profilePath).toBe(join(profileDir, 'acme.json'))
     expect(readFileSync(loaded!.overlayPath, 'utf8')).toContain('- id: llm-deepseek')
@@ -236,9 +242,10 @@ describe('desktop tenant profile', () => {
     expect(loaded?.manifest.runtime).toMatchObject({ origin, baseURL: `${origin}/anthropic` })
     expect(loaded?.update).toEqual({
       enabled: true,
-      feedUrl: `${origin}/dsh-desk/feeds/win-x64/`,
+      feedUrl: `${origin}/dsh-desk/feeds/acme/win-x64/`,
       channel: 'stable',
       policyOrigin: origin,
+      projectKey: 'acme',
     })
     expect(tenantUsesInsecureHttp(loaded)).toBe(true)
     expect(tenantUsesInsecureHttp(undefined)).toBe(false)
@@ -353,8 +360,35 @@ describe('desktop tenant profile', () => {
     })
     expect(loaded?.update).toEqual({
       enabled: true,
-      feedUrl: 'https://cdn.acme.com/dsh-desk/feeds/mac-arm64/',
+      feedUrl: 'https://cdn.acme.com/dsh-desk/feeds/acme/mac-arm64/',
       channel: 'nightly',
+      policyOrigin: 'https://dsh.acme.com',
+      projectKey: 'acme',
+    })
+  })
+
+  it('keeps legacy GAIA feed and policy paths when feedProjectKey is absent', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const profileDir = tempDir('dsh-tenant-profile-')
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    const legacyDistribution = { mode: 'self-hosted', channel: 'stable' }
+    const bundle = signedBundle(privateKey, manifest({ distribution: legacyDistribution }))
+    writeFileSync(join(profileDir, 'tenant-profile.json'), bundle.bundle)
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    const loaded = loadDesktopTenantProfile({
+      env: { DSH_TENANT_PROFILE: profileDir },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'win32',
+      arch: 'x64',
+    })
+    expect(loaded?.update).toEqual({
+      enabled: true,
+      feedUrl: 'https://dsh.acme.com/dsh-desk/feeds/win-x64/',
+      channel: 'stable',
       policyOrigin: 'https://dsh.acme.com',
     })
   })
@@ -433,6 +467,36 @@ describe('desktop tenant profile', () => {
     expect(reloaded?.profilePath).toBe(stable)
     expect(reloaded?.manifest.configVersion).toBe(3)
     expect(readFileSync(stable, 'utf8')).toBe(replacement.bundle)
+  })
+
+  it('isolates a branded bootstrap directory from an existing GAIA profile', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    const programData = tempDir('dsh-tenant-programdata-')
+    const appData = tempDir('dsh-tenant-appdata-')
+    const bundled = signedBundle(privateKey, manifest({ configVersion: 2 }))
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    writeFileSync(join(resources, 'tenant-profile.json'), bundled.bundle)
+    const gaiaDir = join(appData, 'gaia-dsh')
+    mkdirSync(gaiaDir, { recursive: true })
+    const gaiaStable = join(gaiaDir, 'tenant-profile.json')
+    writeFileSync(gaiaStable, 'gaia-profile-must-not-be-read')
+    const loaded = loadDesktopTenantProfile({
+      env: { ProgramData: programData, APPDATA: appData },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'win32',
+      arch: 'x64',
+      profileDirName: 'acme-dsh',
+    })
+    const stable = join(appData, 'acme-dsh', 'tenant-profile.json')
+    expect(loaded?.profilePath).toBe(stable)
+    expect(loaded?.manifest.configVersion).toBe(2)
+    expect(readFileSync(stable, 'utf8')).toBe(bundled.bundle)
+    expect(readFileSync(gaiaStable, 'utf8')).toBe('gaia-profile-must-not-be-read')
   })
 
   it('replaces an obsolete bundled default on upgrade while preserving custom stable profiles', () => {
@@ -544,6 +608,11 @@ describe('desktop tenant profile', () => {
     expect(() => resolveTenantUpdateTarget('freebsd', 'x64')).toThrow(/unsupported target/u)
     expect(defaultTenantProfilePaths({ ProgramData: 'D:\\ProgramData', APPDATA: 'C:\\Users\\me\\AppData\\Roaming' }, 'win32')[0])
       .toBe('D:\\ProgramData\\gaia-dsh\\tenant-profile.json')
+    expect(defaultTenantProfilePaths({ ProgramData: 'D:\\ProgramData', APPDATA: 'C:\\Users\\me\\AppData\\Roaming' }, 'win32', 'acme-dsh')[0])
+      .toBe('D:\\ProgramData\\acme-dsh\\tenant-profile.json')
+    expect(defaultTenantProfilePaths({}, 'linux', 'acme-dsh').every(path => path.includes('acme-dsh'))).toBe(true)
+    expect(resolveTenantProfileDirectoryName(undefined)).toBe('gaia-dsh')
+    expect(() => resolveTenantProfileDirectoryName('../shared')).toThrow(/profile directory name is invalid/u)
     expect(defaultTenantProfilePaths({}, 'linux').every(path => path.includes('gaia-dsh'))).toBe(true)
     expect(defaultTenantProfilePaths({}, 'darwin').every(path => path.includes('gaia-dsh'))).toBe(true)
     const root = tempDir('dsh-tenant-paths-')

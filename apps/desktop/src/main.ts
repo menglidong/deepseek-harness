@@ -69,7 +69,7 @@ import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
-import { applyTenantDataDirEnvironment, loadDesktopTenantProfile, tenantFeedbackEnvironment, tenantIdentityEnvironment, tenantProductNameEnvironment, tenantUsesInsecureHttp, tenantWorkbenchEnvironment } from './tenant-profile.ts'
+import { applyTenantDataDirEnvironment, loadDesktopTenantProfile, resolveDesktopProtocolScheme, tenantFeedbackEnvironment, tenantIdentityEnvironment, tenantProductNameEnvironment, tenantUsesInsecureHttp, tenantWorkbenchEnvironment } from './tenant-profile.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
@@ -425,6 +425,10 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
 async function main(): Promise<void> {
   const resources = runtimeResources()
   const development = !app.isPackaged
+  const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
+  const tenantProfileDirName = typeof manifest === 'object' && manifest !== null
+    && 'dshTenantProfileDir' in manifest && typeof manifest.dshTenantProfileDir === 'string'
+    ? manifest.dshTenantProfileDir : undefined
   const tenantProfile = loadDesktopTenantProfile({
     env: process.env,
     resourcesPath: process.resourcesPath || join(app.getAppPath(), 'resources'),
@@ -433,11 +437,12 @@ async function main(): Promise<void> {
     packaged: app.isPackaged,
     platform: process.platform,
     arch: process.arch,
+    ...(tenantProfileDirName === undefined ? {} : { profileDirName: tenantProfileDirName }),
   })
   const allowInsecureHttp = tenantUsesInsecureHttp(tenantProfile)
   applyTenantDataDirEnvironment(tenantProfile, process.env)
+  const desktopProtocolScheme = resolveDesktopProtocolScheme(tenantProfile)
   desktopProductName = tenantProfile?.manifest.brand.productName.trim() || undefined
-  const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
   const manifestChannel = typeof manifest === 'object' && manifest !== null
     && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
   const defaultChannel = tenantProfile?.update.channel ?? manifestChannel
@@ -1733,7 +1738,7 @@ async function main(): Promise<void> {
       console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
     })
     await appImageWork
-  } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('gaia')
+  } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient(desktopProtocolScheme)
 
   focusPrimaryWindow = (secondLaunch = false) => {
     if (quitting) return
@@ -1764,7 +1769,7 @@ async function main(): Promise<void> {
 
   app.on('open-url', (event, url) => {
     event.preventDefault()
-    if (url === 'gaia://open' || url === 'gaia://open/') focusPrimaryWindow()
+    if (url === `${desktopProtocolScheme}://open` || url === `${desktopProtocolScheme}://open/`) focusPrimaryWindow()
   })
 
   app.on('activate', (_event, hasVisibleWindows) => {
@@ -1851,6 +1856,7 @@ async function main(): Promise<void> {
       platform: process.platform, arch: process.arch,
       get channel() { return updates.selectedChannel },
       bundledDshVersion: readBundledDshVersion(),
+      ...(tenantProfile?.update.projectKey === undefined ? {} : { projectKey: tenantProfile.update.projectKey }),
     }, (state) => {
       if (state.error !== 'authentication-required') policyAuthenticationQueued = false
       if (state.blocking) {

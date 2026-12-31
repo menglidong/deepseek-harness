@@ -12,9 +12,11 @@ const MODULES_FILENAME = 'tenant.modules.json'
 const BUNDLE_PACKAGE_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/u
 const HOST_ROW_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u
 const TENANT_PROFILE_DIR_NAME = 'gaia-dsh'
+const TENANT_PROFILE_DIR_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u
 const TENANT_PROFILE_FILENAME = 'tenant-profile.json'
 const KEY_ID_RE = /^[A-Za-z0-9._-]{1,64}$/u
 const PROJECT_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/u
+const PROTOCOL_SCHEME_RE = /^[a-z][a-z0-9+.-]*$/u
 const FILE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/u
 const SHA256_RE = /^[a-f0-9]{64}$/u
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex')
@@ -40,6 +42,10 @@ export interface DesktopTenantProfileManifest {
     readonly appId?: string
     readonly copyright?: string
     readonly feedbackEnabled?: boolean
+    readonly protocol?: {
+      readonly name?: string
+      readonly scheme?: string
+    }
     readonly dataDirs?: {
       readonly dshHomeDirName?: string
       readonly agentsHomeDirName?: string
@@ -75,6 +81,7 @@ export interface DesktopTenantUpdate {
   readonly feedUrl?: string
   readonly channel: DesktopUpdateChannel
   readonly policyOrigin?: string
+  readonly projectKey?: string
 }
 
 /** Verified runtime tenant profile and the materialized overlay path for the Host. */
@@ -119,6 +126,8 @@ export interface LoadDesktopTenantProfileOptions {
   readonly packaged: boolean
   readonly platform?: NodeJS.Platform
   readonly arch?: string
+  /** Brand-specific bootstrap directory under appData; defaults to the GAIA "gaia-dsh" directory. */
+  readonly profileDirName?: string
   /** Overrides the shipped obsolete bundled hashes replaced during upgrade. */
   readonly obsoleteBundledProfileHashes?: readonly string[]
 }
@@ -185,15 +194,23 @@ function validateOptionalHttpUrl(value: unknown, label: string): string | undefi
   return parsed.href
 }
 
-function validateOptionalStringMap(value: unknown, allowed: readonly string[], label: string): void {
-  if (value === undefined) return
-  const map = record(value, label)
-  onlyKeys(map, allowed, label)
-  for (const key of Object.keys(map)) {
-    if (map[key] !== undefined && typeof map[key] !== 'string') {
-      throw new Error(`desktop tenant: ${label}.${key} must be a string`)
-    }
+function parseProtocol(value: unknown): DesktopTenantProfileManifest['brand']['protocol'] {
+  if (value === undefined) return undefined
+  const protocol = record(value, 'brand.protocol')
+  onlyKeys(protocol, ['name', 'scheme'], 'brand.protocol')
+  const name = optionalString(protocol.name, 'brand.protocol.name')?.trim()
+  const scheme = optionalString(protocol.scheme, 'brand.protocol.scheme')?.trim()
+  if (name !== undefined && /[\u0000-\u001f\u007f]/u.test(name)) {
+    throw new Error('desktop tenant: brand.protocol.name must be a single line')
   }
+  if (scheme !== undefined && scheme !== '' && !PROTOCOL_SCHEME_RE.test(scheme)) {
+    throw new Error('desktop tenant: brand.protocol.scheme must be a lowercase URI scheme')
+  }
+  const parsed = {
+    ...(name === undefined || name === '' ? {} : { name }),
+    ...(scheme === undefined || scheme === '' ? {} : { scheme }),
+  }
+  return Object.keys(parsed).length === 0 ? undefined : parsed
 }
 
 function parseBrand(value: unknown): DesktopTenantProfileManifest['brand'] {
@@ -207,7 +224,7 @@ function parseBrand(value: unknown): DesktopTenantProfileManifest['brand'] {
     throw new Error('desktop tenant: brand.feedbackEnabled must be a boolean')
   }
   const feedbackEnabled = brand.feedbackEnabled
-  validateOptionalStringMap(brand.protocol, ['name', 'scheme'], 'brand.protocol')
+  const protocol = parseProtocol(brand.protocol)
   let links: DesktopTenantProfileManifest['brand']['links']
   if (brand.links !== undefined) {
     const rawLinks = record(brand.links, 'brand.links')
@@ -257,6 +274,7 @@ function parseBrand(value: unknown): DesktopTenantProfileManifest['brand'] {
     ...(appId === undefined ? {} : { appId }),
     ...(copyright === undefined ? {} : { copyright }),
     ...(feedbackEnabled === undefined ? {} : { feedbackEnabled }),
+    ...(protocol === undefined ? {} : { protocol }),
     ...(dataDirs === undefined ? {} : { dataDirs }),
     ...(links === undefined ? {} : { links }),
   }
@@ -641,53 +659,80 @@ export function resolveTenantUpdate(
   if (distribution.mode === 'offline') return { enabled: false, channel: distribution.channel }
   const target = resolveTenantUpdateTarget(platform, arch)
   const feedOrigin = distribution.feedOrigin ?? manifest.runtime.origin
+  const feedProjectKey = distribution.feedProjectKey
+  const feedPath = feedProjectKey === undefined
+    ? `${target}`
+    : `${feedProjectKey}/${target}`
   return {
     enabled: true,
-    feedUrl: `${feedOrigin}/dsh-desk/feeds/${target}/`,
+    feedUrl: `${feedOrigin}/dsh-desk/feeds/${feedPath}/`,
     channel: distribution.channel,
     policyOrigin: manifest.runtime.origin,
+    ...(feedProjectKey === undefined ? {} : { projectKey: feedProjectKey }),
   }
 }
 
-function userTenantProfilePath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
+function userTenantProfilePath(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  directoryName: string = TENANT_PROFILE_DIR_NAME,
+): string {
   const home = env.HOME ?? env.USERPROFILE ?? homedir()
   if (platform === 'win32') {
     const appData = env.APPDATA ?? join(home, 'AppData', 'Roaming')
-    return join(appData, TENANT_PROFILE_DIR_NAME, TENANT_PROFILE_FILENAME)
+    return join(appData, directoryName, TENANT_PROFILE_FILENAME)
   }
   if (platform === 'darwin') {
-    return join(home, 'Library', 'Application Support', TENANT_PROFILE_DIR_NAME, TENANT_PROFILE_FILENAME)
+    return join(home, 'Library', 'Application Support', directoryName, TENANT_PROFILE_FILENAME)
   }
   const configHome = env.XDG_CONFIG_HOME ?? join(home, '.config')
-  return join(configHome, TENANT_PROFILE_DIR_NAME, TENANT_PROFILE_FILENAME)
+  return join(configHome, directoryName, TENANT_PROFILE_FILENAME)
+}
+
+/**
+ * Validate the bootstrap profile directory name. Branded builds inject a customer-specific
+ * directory so an installed GAIA profile cannot shadow the embedded bundle.
+ * @param value - Packaged directory name, or undefined for the GAIA default.
+ * @returns Safe single-segment directory name.
+ */
+export function resolveTenantProfileDirectoryName(value: string | undefined): string {
+  const name = value?.trim() ?? ''
+  if (name === '') return TENANT_PROFILE_DIR_NAME
+  if (!TENANT_PROFILE_DIR_RE.test(name)) {
+    throw new Error(`desktop tenant: profile directory name is invalid: ${JSON.stringify(name)}`)
+  }
+  return name
 }
 
 /**
  * Stable profile locations outside the installation directory, per platform.
  * @param env - Process environment for platform data directories.
  * @param platform - Node platform identifier.
+ * @param directoryName - Bootstrap directory name (branded builds isolate this from GAIA).
  * @returns Candidate bundle paths in lookup order.
  */
 export function defaultTenantProfilePaths(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
+  directoryName: string = TENANT_PROFILE_DIR_NAME,
 ): string[] {
+  const dir = resolveTenantProfileDirectoryName(directoryName)
   if (platform === 'win32') {
     const programData = env.ProgramData ?? env.PROGRAMDATA ?? 'C:\\ProgramData'
     return [
-      join(programData, TENANT_PROFILE_DIR_NAME, TENANT_PROFILE_FILENAME),
-      userTenantProfilePath(env, platform),
+      join(programData, dir, TENANT_PROFILE_FILENAME),
+      userTenantProfilePath(env, platform, dir),
     ]
   }
   if (platform === 'darwin') {
     return [
-      `/Library/Application Support/${TENANT_PROFILE_DIR_NAME}/${TENANT_PROFILE_FILENAME}`,
-      userTenantProfilePath(env, platform),
+      `/Library/Application Support/${dir}/${TENANT_PROFILE_FILENAME}`,
+      userTenantProfilePath(env, platform, dir),
     ]
   }
   return [
-    `/etc/${TENANT_PROFILE_DIR_NAME}/${TENANT_PROFILE_FILENAME}`,
-    userTenantProfilePath(env, platform),
+    `/etc/${dir}/${TENANT_PROFILE_FILENAME}`,
+    userTenantProfilePath(env, platform, dir),
   ]
 }
 
@@ -735,10 +780,11 @@ function migrateObsoleteBundledProfile(
   options: LoadDesktopTenantProfileOptions,
   keys: ReadonlyMap<string, KeyObject>,
   located: LocatedTenantProfile,
+  profileDirName: string,
 ): LocatedTenantProfile {
   const explicit = options.env.DSH_TENANT_PROFILE?.trim()
   if ((explicit !== undefined && explicit !== '') || located.bundled) return located
-  const userPath = userTenantProfilePath(options.env, options.platform ?? process.platform)
+  const userPath = userTenantProfilePath(options.env, options.platform ?? process.platform, profileDirName)
   if (!sameProfilePath(located.path, userPath)) return located
   const bundledPath = join(options.resourcesPath, TENANT_PROFILE_FILENAME)
   if (!existsSync(bundledPath)) return located
@@ -753,7 +799,7 @@ function migrateObsoleteBundledProfile(
   return located
 }
 
-function locateProfileFile(options: LoadDesktopTenantProfileOptions): LocatedTenantProfile {
+function locateProfileFile(options: LoadDesktopTenantProfileOptions, profileDirName: string): LocatedTenantProfile {
   const explicit = options.env.DSH_TENANT_PROFILE?.trim()
   if (explicit !== undefined && explicit !== '') {
     const resolved = resolve(explicit)
@@ -763,7 +809,7 @@ function locateProfileFile(options: LoadDesktopTenantProfileOptions): LocatedTen
     if (!existsSync(candidate)) throw new Error(`desktop tenant: tenant profile was not found at ${candidate}`)
     return { path: candidate, bundled: false }
   }
-  for (const candidate of defaultTenantProfilePaths(options.env, options.platform ?? process.platform)) {
+  for (const candidate of defaultTenantProfilePaths(options.env, options.platform ?? process.platform, profileDirName)) {
     if (existsSync(candidate)) return { path: candidate, bundled: false }
   }
   const bundled = join(options.resourcesPath, TENANT_PROFILE_FILENAME)
@@ -851,6 +897,16 @@ export function applyTenantDataDirEnvironment(
 }
 
 /**
+ * Resolve the URL protocol scheme registered by the installed Desktop shell.
+ * @param profile - Verified tenant profile, or undefined for the base build.
+ * @returns Validated tenant scheme, or "gaia" when the profile does not override it.
+ */
+export function resolveDesktopProtocolScheme(profile: LoadedDesktopTenantProfile | undefined): string {
+  const scheme = profile?.manifest.brand.protocol?.scheme?.trim()
+  return scheme === undefined || scheme === '' ? 'gaia' : scheme
+}
+
+/**
  * Whether the verified tenant profile explicitly selects plain HTTP for its runtime origin.
  * Only signed tenant profiles can widen Desktop's default HTTPS-only transport checks.
  * @param profile - Verified tenant profile, or undefined outside the signed-tenant flow.
@@ -871,13 +927,14 @@ export function loadDesktopTenantProfile(
   const keysRaw = resolvePublicKeysRaw(options)
   if (keysRaw === undefined) return undefined
   const keys = parseTenantPublicKeys(keysRaw)
-  const located = migrateObsoleteBundledProfile(options, keys, locateProfileFile(options))
+  const profileDirName = resolveTenantProfileDirectoryName(options.profileDirName)
+  const located = migrateObsoleteBundledProfile(options, keys, locateProfileFile(options, profileDirName), profileDirName)
   let profilePath = located.path
   let bundleText = readFileSync(profilePath, 'utf8')
   if (located.bundled) {
     // Validate before persisting, then leave the stable copy as the source for future launches.
     verifyTenantProfileBundle(bundleText, keys, options.appVersion)
-    const stablePath = userTenantProfilePath(options.env, options.platform ?? process.platform)
+    const stablePath = userTenantProfilePath(options.env, options.platform ?? process.platform, profileDirName)
     if (!existsSync(stablePath)) seedBundledProfile(stablePath, bundleText)
     profilePath = stablePath
     bundleText = readFileSync(profilePath, 'utf8')

@@ -18,6 +18,39 @@ const TOOL_ROOT = resolve(here, '..')
 const PROJECT_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/u
 const CUSTOMER_CODE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/u
 const KEY_ID_RE = /^[A-Za-z0-9._-]{1,64}$/u
+const BRAND_APP_ID_RE = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/u
+const BRAND_SCHEME_RE = /^[a-z][a-z0-9+.-]*$/u
+const BRAND_NAME_UNSAFE_RE = /[<>:"/\\|?*\u0000-\u001f\u007f]/u
+
+/**
+ * Validate the per-customer install identity so customer builds can coexist with GAIA.
+ * @param {object} cfg - Normalized ProjectConfig.
+ * @param {string} projectKey - Customer project key.
+ * @returns {{ appId: string, productName: string, protocolScheme: string }} Validated identity fields.
+ */
+export function validateBrandIdentity(cfg, projectKey) {
+  const productName = String(cfg?.brand?.productName || '').trim()
+  if (productName === '') throw new Error('brand.productName 不能为空')
+  if ([...productName].length > 100) throw new Error('brand.productName 过长(>100)')
+  if (BRAND_NAME_UNSAFE_RE.test(productName) || /[. ]$/u.test(productName)) {
+    throw new Error('brand.productName 含 Windows 不安全字符，或末尾带点/空格')
+  }
+  if (productName.toLowerCase() === 'gaia') {
+    throw new Error('brand.productName 不能为 GAIA（客户版需与 GAIA 区分；可写 "Acme 助手" 等）')
+  }
+  const appId = String(cfg?.brand?.appId || '').trim()
+  if (appId === '') throw new Error('brand.appId 不能为空（客户构建需要独立应用标识，如 com.acme.dsh）')
+  if (!BRAND_APP_ID_RE.test(appId)) throw new Error('brand.appId 必须为反向域名应用标识（如 com.acme.dsh）')
+  if (appId.toLowerCase() === 'com.gaia.dsh') {
+    throw new Error('brand.appId 不能复用 GAIA（com.gaia.dsh），否则本机会与 GAIA 冲突')
+  }
+  const protocolScheme = String(cfg?.brand?.protocol?.scheme || '').trim()
+  if (protocolScheme === '') throw new Error('brand.protocol.scheme 不能为空（客户构建需要独立协议，如 acme）')
+  if (!BRAND_SCHEME_RE.test(protocolScheme)) throw new Error('brand.protocol.scheme 格式非法（小写 URI scheme）')
+  if (protocolScheme === 'gaia') throw new Error('brand.protocol.scheme 不能为 gaia（不能占用 GAIA 协议）')
+  if (projectKey === 'gaia') throw new Error('projectKey 不能为 gaia（会与 GAIA 的 userData/安装前缀冲突）')
+  return { appId, productName, protocolScheme }
+}
 
 function parseArgs(argv) {
   const positionals = []
@@ -97,6 +130,7 @@ export function loadProject(projectArg, registryPath = DEFAULT_REGISTRY_PATH) {
   if (cfg.build.customVersion !== expectedCustomVersion) {
     throw new Error(`build.customVersion 必须为 ${expectedCustomVersion}（规则 <customerCode>.<configVersion>）`)
   }
+  validateBrandIdentity(cfg, projectKey)
   const selectionRaw = existsSync(paths.selectionPath) ? readJson(paths.selectionPath, 'selection.json') : {}
   const { registry } = loadRegistry(registryPath)
   const selection = resolveSelection(registry, selectionRaw.modules)
@@ -161,12 +195,15 @@ function byGroup(modules, fn) {
 }
 
 function templateConfig({ customerCode, productName, companyName, origin }) {
+  const slug = customerCode.replaceAll('_', '-')
+  const scheme = /^[a-z]/u.test(slug) ? slug : `dsh-${slug}`
   return {
     schemaVersion: 1,
     brand: {
       productName,
       companyName,
-      protocol: { scheme: 'dsh' },
+      appId: `com.${slug}.dsh`,
+      protocol: { name: productName, scheme },
       dataDirs: { dshHomeDirName: `.${customerCode}`, agentsHomeDirName: `.${customerCode}-agents` },
       feedbackEnabled: false,
       links: {},
@@ -180,7 +217,7 @@ function templateConfig({ customerCode, productName, companyName, origin }) {
       telemetry: { disabled: true },
       webTools: 'disabled',
     },
-    distribution: { mode: 'offline', channel: 'stable' },
+    distribution: { mode: 'offline', channel: 'stable', feedProjectKey: customerCode },
     plugins: { mode: 'builtin', marketBundle: 'disabled', officialCatalog: 'keep' },
     packaging: { mode: 'shared-base' },
     build: {

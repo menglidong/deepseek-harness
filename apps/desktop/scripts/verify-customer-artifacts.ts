@@ -11,9 +11,10 @@
  *     --embed-packager true|false [--modules <tenant.modules.json>]
  */
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { brandIdentityFromProfile, parseTenantProfileFromBundleText } from './desktop-brand-identity.mjs'
 
 const PACKAGER_SKILL_FILES = [
   'dsh/node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-packager/SKILL.md',
@@ -23,33 +24,70 @@ const PACKAGER_SKILL_FILES = [
 interface AsarHeader {
   files?: Record<string, AsarHeader>
   size?: number
+  offset?: number
   unpacked?: boolean
   link?: string
 }
 
-function readAsarHeader(asarPath: string): { header: AsarHeader; dataStart: number } {
-  const raw = readFileSync(asarPath)
-  if (raw.length < 16) throw new Error(`app.asar is too small: ${asarPath}`)
-  const headerStringSize = raw.readUInt32LE(12)
-  if (headerStringSize < 64 || 16 + headerStringSize > raw.length) {
-    throw new Error(`app.asar header size looks wrong: ${headerStringSize}`)
+function readAsarHeader(asarPath: string): { header: AsarHeader; dataStart: number; size: number } {
+  const size = statSync(asarPath).size
+  if (size < 16) throw new Error(`app.asar is too small: ${asarPath}`)
+  const fd = openSync(asarPath, 'r')
+  try {
+    const prefix = Buffer.alloc(16)
+    if (readSync(fd, prefix, 0, 16, 0) !== 16) throw new Error(`app.asar header is truncated: ${asarPath}`)
+    const headerStringSize = prefix.readUInt32LE(12)
+    if (headerStringSize < 64 || 16 + headerStringSize > size) {
+      throw new Error(`app.asar header size looks wrong: ${headerStringSize}`)
+    }
+    const headerBytes = Buffer.alloc(headerStringSize)
+    if (readSync(fd, headerBytes, 0, headerStringSize, 16) !== headerStringSize) {
+      throw new Error(`app.asar header is truncated: ${asarPath}`)
+    }
+    const header = JSON.parse(headerBytes.toString('utf8')) as AsarHeader
+    const dataStart = 16 + headerStringSize + ((4 - ((16 + headerStringSize) % 4)) % 4)
+    return { header, dataStart, size }
+  } finally {
+    closeSync(fd)
   }
-  const header = JSON.parse(raw.subarray(16, 16 + headerStringSize).toString('utf8')) as AsarHeader
-  const dataStart = 16 + headerStringSize + ((4 - ((16 + headerStringSize) % 4)) % 4)
-  return { header, dataStart }
+}
+
+function asarNode(header: AsarHeader, relPath: string): AsarHeader | undefined {
+  let node: AsarHeader | undefined = header
+  for (const segment of relPath.split('/')) {
+    if (node === undefined || node.files === undefined || !(segment in node.files)) return undefined
+    node = node.files[segment]
+  }
+  return node
 }
 
 function asarEntryExists(asarPath: string, unpackedRoot: string, relPath: string): boolean {
   const { header } = readAsarHeader(asarPath)
-  let node: AsarHeader | undefined = header
-  for (const segment of relPath.split('/')) {
-    if (node === undefined || node.files === undefined || !(segment in node.files)) return false
-    node = node.files[segment]
-  }
+  const node = asarNode(header, relPath)
   if (node === undefined) return false
   if (node.unpacked === true) return existsSync(join(unpackedRoot, relPath))
   if (node.link !== undefined) return true
   return typeof node.size === 'number'
+}
+
+function readAsarEntryText(asarPath: string, unpackedRoot: string, relPath: string): string {
+  const { header, dataStart, size } = readAsarHeader(asarPath)
+  const node = asarNode(header, relPath)
+  if (node === undefined) throw new Error(`app.asar is missing ${relPath}`)
+  if (node.unpacked === true) return readFileSync(join(unpackedRoot, relPath), 'utf8')
+  if (typeof node.size !== 'number' || typeof node.offset !== 'number' || dataStart + node.offset + node.size > size) {
+    throw new Error(`app.asar entry ${relPath} has an invalid offset or size`)
+  }
+  const buffer = Buffer.alloc(node.size)
+  const fd = openSync(asarPath, 'r')
+  try {
+    if (readSync(fd, buffer, 0, node.size, dataStart + node.offset) !== node.size) {
+      throw new Error(`app.asar entry ${relPath} is truncated`)
+    }
+  } finally {
+    closeSync(fd)
+  }
+  return buffer.toString('utf8')
 }
 
 function sha256File(path: string): string {
@@ -70,6 +108,12 @@ export interface VerifyCustomerArtifactsResult {
   readonly asarSkillPresent: boolean
   readonly publicKeyIds: string[]
   readonly modulesEnabledBundles: number | undefined
+  readonly productName: string
+  readonly appId: string
+  readonly protocolScheme: string
+  readonly userDataName: string
+  readonly profileDirName: string
+  readonly executableName: string
 }
 
 /** Run all post-packaging checks; throws on the first violation. */
@@ -105,6 +149,32 @@ export function verifyCustomerArtifacts(options: VerifyCustomerArtifactsOptions)
     throw new Error('packaged app.asar still contains the packager skill but embed_packager=false')
   }
 
+  const identity = brandIdentityFromProfile(parseTenantProfileFromBundleText(options.bundleText))
+  const packageText = readAsarEntryText(asarPath, unpackedRoot, 'package.json')
+  let packagedManifest: unknown
+  try {
+    packagedManifest = JSON.parse(packageText)
+  } catch {
+    throw new Error('packaged app.asar package.json is not valid JSON')
+  }
+  if (typeof packagedManifest !== 'object' || packagedManifest === null || Array.isArray(packagedManifest)) {
+    throw new Error('packaged app.asar package.json must be a JSON object')
+  }
+  const manifestRecord = packagedManifest as Record<string, unknown>
+  if (manifestRecord.name !== identity.userDataName) {
+    throw new Error(`packaged app.asar package name is ${JSON.stringify(manifestRecord.name)}; expected ${identity.userDataName}`)
+  }
+  if (manifestRecord.dshDesktopAppId !== identity.appId) {
+    throw new Error(`packaged app.asar appId is ${JSON.stringify(manifestRecord.dshDesktopAppId)}; expected ${identity.appId}`)
+  }
+  if (manifestRecord.dshTenantProfileDir !== identity.profileDirName) {
+    throw new Error(`packaged app.asar tenant profile dir is ${JSON.stringify(manifestRecord.dshTenantProfileDir)}; expected ${identity.profileDirName}`)
+  }
+  const executablePath = join(options.unpackedDir, `${identity.executableName}.exe`)
+  if (!existsSync(executablePath)) {
+    throw new Error(`packaged executable missing: ${executablePath}`)
+  }
+
   let modulesEnabledBundles: number | undefined
   if (options.modulesJson !== undefined && options.modulesJson.trim() !== '') {
     const parsed = JSON.parse(options.modulesJson) as { schemaVersion?: unknown; enabledBundles?: unknown }
@@ -120,6 +190,12 @@ export function verifyCustomerArtifacts(options: VerifyCustomerArtifactsOptions)
     asarSkillPresent: skillPresent,
     publicKeyIds: Object.keys(keyMap),
     modulesEnabledBundles,
+    productName: identity.productName,
+    appId: identity.appId,
+    protocolScheme: identity.protocolScheme,
+    userDataName: identity.userDataName,
+    profileDirName: identity.profileDirName,
+    executableName: identity.executableName,
   }
 }
 
@@ -180,6 +256,11 @@ export function main(argv: readonly string[] = process.argv.slice(2)): VerifyCus
     bundleSha256: result.bundleSha256,
     asarSkillPresent: result.asarSkillPresent,
     publicKeyIds: result.publicKeyIds,
+    productName: result.productName,
+    appId: result.appId,
+    protocolScheme: result.protocolScheme,
+    userDataName: result.userDataName,
+    executableName: result.executableName,
   }, null, 2))
   return result
 }

@@ -5,12 +5,12 @@ export interface DesktopElectronBuilderConfig {
   readonly appId: string
   readonly copyright: string
   readonly artifactName: string
-  readonly protocols: readonly [{ readonly name: 'GAIA'; readonly schemes: readonly ['gaia'] }]
+  readonly protocols: readonly [{ readonly name: string; readonly schemes: readonly string[] }]
   readonly directories: {
     readonly output: string
   }
   readonly files: readonly [...string[], { readonly from: string, readonly to: 'dsh', readonly filter: readonly ['**/*'] }, { readonly from: string, readonly to: 'dsh/node_modules', readonly filter: readonly ['**/*'] }]
-  readonly extraMetadata: { readonly name: 'gaia-dsh-desktop'; readonly dshDesktopAppId: string }
+  readonly extraMetadata: { readonly name: string; readonly dshDesktopAppId: string }
   readonly asarUnpack: readonly string[]
   readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'tenant-public-keys.json' | 'tenant-profile.json' | 'icon.png' | 'tray.ico' }[]
   readonly mac: {
@@ -31,6 +31,7 @@ export interface DesktopElectronBuilderConfig {
     readonly writeUpdateInfo: boolean
   }
   readonly win: {
+    readonly executableName?: string
     readonly forceCodeSigning: boolean
     readonly signtoolOptions: {
       readonly publisherName: string | undefined

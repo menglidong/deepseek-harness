@@ -61,6 +61,15 @@ it('escapes literal NSIS syntax without changing translated text', () => {
     .toContain('"$\\"$$name$\\"$\\nnext$\\rline"')
 })
 
+it('replaces the GAIA brand literal for customer installers', () => {
+  const locales = readInstallerLocales()
+  const source = renderInstallerStrings(locales, { brandName: 'Acme 助手' })
+  expect(source).toContain('Acme 助手 could not be launched')
+  expect(source).not.toContain('GAIA')
+  const escaped = renderInstallerStrings(locales, { brandName: 'Acme "$1"' })
+  expect(escaped).toContain('Acme $\\"$$1$\\" could not be launched')
+})
+
 it('uses the real electron-builder language identifiers and English fallback', () => {
   const require = createRequire(import.meta.url)
   const { LangConfigurator, createAddLangsMacro } = require('app-builder-lib/out/targets/nsis/nsisLang.js') as {
