@@ -72,6 +72,11 @@ export interface DesktopTenantProfileManifest {
     readonly feedProjectKey?: string
     readonly feedOrigin?: string
   }
+  readonly mobile?: {
+    readonly relayUrl: string
+    readonly registerSecret?: string
+    readonly enabled: boolean
+  }
   readonly files: readonly string[]
 }
 
@@ -358,6 +363,33 @@ function parseDistribution(value: unknown): DesktopTenantProfileManifest['distri
   }
 }
 
+function parseMobile(value: unknown): DesktopTenantProfileManifest['mobile'] {
+  if (value === undefined) return undefined
+  const mobile = record(value, 'mobile')
+  onlyKeys(mobile, ['relayUrl', 'registerSecret', 'enabled'], 'mobile')
+  const relayUrlText = requiredString(mobile.relayUrl, 'mobile.relayUrl')
+  let parsed: URL
+  try {
+    parsed = new URL(relayUrlText)
+  } catch {
+    throw new Error('desktop tenant: mobile.relayUrl must be an absolute URL')
+  }
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username !== '' || parsed.password !== ''
+    || parsed.pathname.replace(/\/$/u, '') !== '/relay' || parsed.search !== '' || parsed.hash !== '') {
+    throw new Error('desktop tenant: mobile.relayUrl must be an HTTP(S) /relay URL without credentials, query, or fragment')
+  }
+  const registerSecret = optionalString(mobile.registerSecret, 'mobile.registerSecret')
+  if (registerSecret !== undefined && registerSecret !== '' && !/^[\x21-\x7e]{16,512}$/u.test(registerSecret)) {
+    throw new Error('desktop tenant: mobile.registerSecret must be 16-512 visible ASCII characters')
+  }
+  const enabled = mobile.enabled === undefined ? false : requiredBoolean(mobile.enabled, 'mobile.enabled')
+  return {
+    relayUrl: `${parsed.origin}/relay`,
+    ...(registerSecret === undefined || registerSecret === '' ? {} : { registerSecret }),
+    enabled,
+  }
+}
+
 function parsePlugins(value: unknown): void {
   if (value === undefined) return
   const plugins = record(value, 'plugins')
@@ -443,7 +475,7 @@ export function parseTenantModulesManifest(value: unknown): TenantModulesManifes
  */
 export function parseTenantProfileManifest(value: unknown, appVersion: string): DesktopTenantProfileManifest {
   const root = record(value, 'tenant-profile.json')
-  onlyKeys(root, ['schemaVersion', 'projectKey', 'tenantId', 'projectNo', 'configVersion', 'configHash', 'baseCompatRange', 'brand', 'runtime', 'distribution', 'plugins', 'files'], 'tenant-profile.json')
+  onlyKeys(root, ['schemaVersion', 'projectKey', 'tenantId', 'projectNo', 'configVersion', 'configHash', 'baseCompatRange', 'brand', 'runtime', 'distribution', 'mobile', 'plugins', 'files'], 'tenant-profile.json')
   if (root.schemaVersion !== 1) throw new Error('desktop tenant: schemaVersion must be 1')
   const projectKey = requiredString(root.projectKey, 'projectKey')
   if (!PROJECT_KEY_RE.test(projectKey)) throw new Error('desktop tenant: projectKey is invalid')
@@ -463,6 +495,7 @@ export function parseTenantProfileManifest(value: unknown, appVersion: string): 
   const brand = parseBrand(root.brand)
   const runtime = parseRuntime(root.runtime)
   const distribution = parseDistribution(root.distribution)
+  const mobile = parseMobile(root.mobile)
   parsePlugins(root.plugins)
   const files = parseFiles(root.files)
   return {
@@ -476,6 +509,7 @@ export function parseTenantProfileManifest(value: unknown, appVersion: string): 
     brand,
     runtime,
     distribution,
+    ...(mobile === undefined ? {} : { mobile }),
     files,
   }
 }
@@ -867,7 +901,7 @@ export function tenantProductNameEnvironment(
   return productName === undefined || productName === '' ? {} : { DSH_TENANT_PRODUCT_NAME: productName }
 }
 
-/** Host environment override for tenant identity used by app center authorization and SSO. */
+/** Host environment overrides for tenant identity used by app center authorization and SSO. */
 export function tenantIdentityEnvironment(
   profile: LoadedDesktopTenantProfile | undefined,
 ): Record<string, string> {
@@ -877,6 +911,19 @@ export function tenantIdentityEnvironment(
   return {
     ...(tenantId === '' ? {} : { DSH_TENANT_ID: tenantId }),
     ...(projectKey === '' ? {} : { DSH_TENANT_PROJECT_KEY: projectKey }),
+  }
+}
+
+/** Host environment bootstrap for the mobile plugin relay configured by the tenant profile. */
+export function tenantMobileRelayEnvironment(
+  profile: LoadedDesktopTenantProfile | undefined,
+): Record<string, string> {
+  const mobile = profile?.manifest.mobile
+  if (mobile === undefined) return {}
+  return {
+    DSH_TENANT_MOBILE_RELAY_URL: mobile.relayUrl,
+    DSH_TENANT_MOBILE_RELAY_ENABLED: mobile.enabled ? '1' : '0',
+    ...(mobile.registerSecret === undefined ? {} : { DSH_TENANT_MOBILE_RELAY_SECRET: mobile.registerSecret }),
   }
 }
 

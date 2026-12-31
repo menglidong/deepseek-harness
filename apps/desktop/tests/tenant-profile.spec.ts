@@ -13,6 +13,7 @@ import {
   resolveTenantUpdateTarget,
   tenantFeedbackEnvironment,
   tenantIdentityEnvironment,
+  tenantMobileRelayEnvironment,
   tenantProductNameEnvironment,
   tenantUsesInsecureHttp,
   tenantWorkbenchEnvironment,
@@ -304,6 +305,42 @@ describe('desktop tenant profile', () => {
     expect(tenantProductNameEnvironment(undefined)).toEqual({})
     expect(tenantIdentityEnvironment(loaded)).toEqual({ DSH_TENANT_ID: '1001', DSH_TENANT_PROJECT_KEY: 'acme' })
     expect(tenantIdentityEnvironment(undefined)).toEqual({})
+  })
+
+  it('parses tenant mobile relay bootstrap and passes it to the Host environment', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const profileDir = tempDir('dsh-tenant-profile-')
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    const custom = manifest({
+      mobile: {
+        relayUrl: 'https://dsh-gateway.mldong.com/relay',
+        registerSecret: '0123456789abcdef0123456789abcdef',
+        enabled: false,
+      },
+    })
+    writeFileSync(join(profileDir, 'acme.json'), signedBundle(privateKey, custom).bundle)
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    const loaded = loadDesktopTenantProfile({
+      env: { DSH_TENANT_PROFILE: join(profileDir, 'acme.json') },
+      resourcesPath: resources,
+      userDataPath: userData,
+      appVersion: BASE_VERSION,
+      packaged: true,
+      platform: 'win32',
+      arch: 'x64',
+    })
+    expect(loaded?.manifest.mobile).toEqual({
+      relayUrl: 'https://dsh-gateway.mldong.com/relay',
+      registerSecret: '0123456789abcdef0123456789abcdef',
+      enabled: false,
+    })
+    expect(tenantMobileRelayEnvironment(loaded)).toEqual({
+      DSH_TENANT_MOBILE_RELAY_URL: 'https://dsh-gateway.mldong.com/relay',
+      DSH_TENANT_MOBILE_RELAY_SECRET: '0123456789abcdef0123456789abcdef',
+      DSH_TENANT_MOBILE_RELAY_ENABLED: '0',
+    })
+    expect(tenantMobileRelayEnvironment(undefined)).toEqual({})
   })
 
   it('applies tenant data directory names only when DSH paths are unset', () => {

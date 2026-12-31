@@ -4,14 +4,14 @@ import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Welcome } from '../src/client/WelcomePage.tsx'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { resolveDesktopLocale } from '../src/locale.ts'
+import { applyDesktopProductName, resolveDesktopLocale } from '../src/locale.ts'
 import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { WelcomeSaveResult, WelcomeNotice } from '../src/welcome-api.ts'
 
 const html = readFileSync(join(import.meta.dirname, '../renderer/welcome.html'), 'utf8')
 afterEach(cleanup)
 
-function mount(language = 'zh-CN', takeNotice = vi.fn<() => Promise<WelcomeNotice | undefined>>().mockResolvedValue(undefined)) {
+function mount(language = 'zh-CN', takeNotice = vi.fn<() => Promise<WelcomeNotice | undefined>>().mockResolvedValue(undefined), productName?: string) {
   cleanup()
   const stopAccount = vi.fn()
   const api = {
@@ -22,7 +22,7 @@ function mount(language = 'zh-CN', takeNotice = vi.fn<() => Promise<WelcomeNotic
     startSignIn: vi.fn(async (): Promise<AccountView> => ({ links: { usageUrl: 'http://localhost/usage', topUpUrl: 'http://localhost/top_up' }, status: 'signed-out', attempt: null })),
     cancelSignIn: vi.fn(async (): Promise<AccountView> => ({ links: { usageUrl: 'http://localhost/usage', topUpUrl: 'http://localhost/top_up' }, status: 'signed-out', attempt: null })),
     copySignInLink: vi.fn(async () => undefined),
-    ...resolveDesktopLocale(language),
+    ...applyDesktopProductName(resolveDesktopLocale(language), productName),
     saveApiKey: vi.fn<(value: string) => Promise<WelcomeSaveResult>>().mockResolvedValue({ ok: true }),
     skip: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
   }
@@ -35,8 +35,9 @@ function mount(language = 'zh-CN', takeNotice = vi.fn<() => Promise<WelcomeNotic
   const submit = () => fireEvent.submit(document.querySelector('form')!)
   const copy = () => {
     const heading = document.querySelector('main')!.getAttribute('aria-labelledby')!
+    const brand = document.querySelector<HTMLElement>('img, .tenant-brand')!
     return [
-      document.title, document.querySelector('img')!.alt, document.getElementById(heading)!.textContent,
+      document.title, brand.getAttribute('alt') ?? brand.getAttribute('aria-label')!, document.getElementById(heading)!.textContent,
       ...heading === 'welcome-heading' ? [document.querySelector('#welcome-description')!.textContent] : [],
       ...heading === 'key-title' ? [document.querySelector('#key-description')!.textContent, `${input.placeholder} [password]`] : [],
       ...[...document.querySelectorAll('button')].filter(item => item.closest('[hidden]') === null)
@@ -57,6 +58,18 @@ describe('desktop welcome presentation', () => {
     expect(view.document.activeElement).toBe(view.input)
     expect(view.input.type).toBe('password')
     await expect(view.copy()).toMatchFileSnapshot(`./expected/welcome/${language}-api-key.expected.txt`)
+  })
+
+  it('replaces the GAIA wordmark and copy with the verified tenant product name', () => {
+    const view = mount('zh-CN', undefined, 'Acme 助手')
+    expect(view.document.title).toBe('Acme 助手')
+    expect(view.document.querySelector('img')).toBeNull()
+    const brand = view.document.querySelector('.tenant-brand')!
+    expect(brand.getAttribute('role')).toBe('img')
+    expect(brand.getAttribute('aria-label')).toBe('Acme 助手')
+    expect(brand.textContent).toBe('Acme 助手')
+    expect(view.document.querySelector('#welcome-heading')!.textContent).toBe('欢迎使用 Acme 助手')
+    expect(view.document.querySelector('#welcome-heading')!.textContent).not.toContain('GAIA')
   })
 
   it('sends one trimmed key, prevents competing actions, and clears it after saving', async () => {

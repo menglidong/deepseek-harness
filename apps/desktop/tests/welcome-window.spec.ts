@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { resolveDesktopLocale } from '../src/locale.ts'
+import { applyDesktopProductName, resolveDesktopLocale } from '../src/locale.ts'
 import { needsWelcome, WELCOME_IPC } from '../src/welcome-api.ts'
 
 const electron = vi.hoisted(() => ({
@@ -74,6 +74,16 @@ describe('desktop welcome window', () => {
       expect(options.vibrancy).toBeUndefined()
       expect(options.backgroundMaterial).toBeUndefined()
     }
+  })
+
+  it('passes the verified tenant product name to the welcome preload', () => {
+    const locale = applyDesktopProductName(resolveDesktopLocale('zh-CN'), 'Acme 助手')
+    const options = welcomeWindowOptions('win32', locale)
+    expect(options.title).toBe('Acme 助手')
+    expect(options.webPreferences?.additionalArguments).toEqual([
+      '--dsh-welcome-locale=zh-CN',
+      `--dsh-welcome-product-name=${encodeURIComponent('Acme 助手')}`,
+    ])
   })
 
   it('waits for its local document and blocks renderer navigation', async () => {

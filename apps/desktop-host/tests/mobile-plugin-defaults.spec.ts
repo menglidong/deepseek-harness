@@ -49,6 +49,46 @@ describe('mobile plugin defaults seeding', () => {
     }
   })
 
+  it('seeds tenant relay configuration on first install and fills empty fields on existing installs', () => {
+    const env: NodeJS.ProcessEnv = {
+      DSH_TENANT_MOBILE_RELAY_URL: 'https://dsh-gateway.mldong.com/relay/',
+      DSH_TENANT_MOBILE_RELAY_SECRET: '0123456789abcdef0123456789abcdef',
+      DSH_TENANT_MOBILE_RELAY_ENABLED: '0',
+    }
+    const fresh = temporaryHome()
+    expect(seedMobilePluginDefaults(fresh, env)).toContain(join(fresh, 'relay.json'))
+    const freshRelay = JSON.parse(readFileSync(join(fresh, 'relay.json'), 'utf8')) as Record<string, unknown>
+    expect(freshRelay).toMatchObject({
+      enabled: false,
+      relayUrl: 'https://dsh-gateway.mldong.com/relay',
+      relayUrls: ['https://dsh-gateway.mldong.com/relay'],
+      registerSecret: '0123456789abcdef0123456789abcdef',
+      publicRelayFallback: false,
+    })
+
+    const existing = temporaryHome()
+    mkdirSync(join(existing, 'storages', 'mobile-plugin'), { recursive: true })
+    writeFileSync(join(existing, 'storages', 'mobile-plugin', 'auto-update.json'), '{"enabled":false}\n')
+    writeFileSync(join(existing, 'relay.json'), JSON.stringify({
+      enabled: true,
+      pairingCode: 'keep-me',
+      relayUrl: '',
+      relayUrls: [],
+      registerSecret: '',
+      publicRelayFallback: false,
+    }, null, 2) + '\n')
+    expect(seedMobilePluginDefaults(existing, env)).toEqual([join(existing, 'relay.json')])
+    const merged = JSON.parse(readFileSync(join(existing, 'relay.json'), 'utf8')) as Record<string, unknown>
+    expect(merged).toMatchObject({
+      enabled: true,
+      pairingCode: 'keep-me',
+      relayUrl: 'https://dsh-gateway.mldong.com/relay',
+      relayUrls: ['https://dsh-gateway.mldong.com/relay'],
+      registerSecret: '0123456789abcdef0123456789abcdef',
+    })
+    expect(seedMobilePluginDefaults(existing, env)).toEqual([])
+  })
+
   it('keeps existing user configuration untouched', () => {
     const home = temporaryHome()
     mkdirSync(join(home, 'storages', 'mobile-plugin'), { recursive: true })

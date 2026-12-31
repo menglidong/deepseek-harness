@@ -39,7 +39,10 @@ export function welcomeWindowOptions(platform: NodeJS.Platform, locale: DesktopL
     } as const : {}),
     webPreferences: {
       preload: fileURLToPath(new URL('./preload-welcome.cjs', import.meta.url)),
-      additionalArguments: [`--dsh-welcome-locale=${locale.id}`],
+      additionalArguments: [
+        `--dsh-welcome-locale=${locale.id}`,
+        ...(locale.messages.welcomeBrand === 'GAIA' ? [] : [`--dsh-welcome-product-name=${encodeURIComponent(locale.messages.welcomeBrand)}`]),
+      ],
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
