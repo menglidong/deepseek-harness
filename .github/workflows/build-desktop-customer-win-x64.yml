@@ -36,6 +36,11 @@ env:
   PRIMARY_NODE_VERSION: '24'
   DSH_TELEMETRY_DISABLED: '1'
   CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+  # Qiniu object CDN host for build requests and customer deliveries. The legacy
+  # CDN_HOST secret is the app update origin (a gateway domain that does not
+  # serve arbitrary bucket paths), so keep this separate; override with repo
+  # variable DSH_BUILD_CDN_HOST if the bucket's CDN domain ever changes.
+  BUILD_OBJECT_CDN_HOST: ${{ vars.DSH_BUILD_CDN_HOST || 'qiniu.mldong.com' }}
 
 jobs:
   build:
@@ -68,7 +73,7 @@ jobs:
         env:
           REQUEST_ID: ${{ inputs.request_id }}
           REQUEST_SHA256: ${{ inputs.request_sha256 }}
-          CDN_HOST: ${{ secrets.CDN_HOST }}
+          CDN_HOST: ${{ env.BUILD_OBJECT_CDN_HOST }}
         run: |
           $ErrorActionPreference = 'Stop'
           $requestId = $env:REQUEST_ID.Trim()
@@ -298,7 +303,7 @@ jobs:
           QINIU_ACCESS_KEY: ${{ secrets.ACCESS_KEY }}
           QINIU_SECRET_KEY: ${{ secrets.SECRET_KEY }}
           QINIU_BUCKET: ${{ secrets.BUCKET_NAME }}
-          QINIU_CDN_HOST: ${{ secrets.CDN_HOST }}
+          QINIU_CDN_HOST: ${{ env.BUILD_OBJECT_CDN_HOST }}
           QINIU_ZONE: z2
         run: |
           $ErrorActionPreference = 'Stop'
