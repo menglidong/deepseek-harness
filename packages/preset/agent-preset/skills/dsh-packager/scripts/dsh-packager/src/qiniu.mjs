@@ -21,7 +21,7 @@ const UP_HOSTS = {
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:\/\//iu
 
 function urlsafeB64(text) {
-  return Buffer.from(text, 'utf8').toString('base64').replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '')
+  return Buffer.from(text, 'utf8').toString('base64').replace(/\+/gu, '-').replace(/\//gu, '_')
 }
 
 export function qiniuUploadToken({ accessKey, secretKey, bucket, key, expiresSeconds = 3600 }) {
@@ -29,7 +29,7 @@ export function qiniuUploadToken({ accessKey, secretKey, bucket, key, expiresSec
     scope: `${bucket}:${key}`,
     deadline: Math.floor(Date.now() / 1000) + expiresSeconds,
   }))
-  const sign = createHmac('sha1', secretKey).update(policy).digest('base64').replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '')
+  const sign = createHmac('sha1', secretKey).update(policy).digest('base64').replace(/\+/gu, '-').replace(/\//gu, '_')
   return `${accessKey}:${sign}:${policy}`
 }
 
