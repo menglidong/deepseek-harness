@@ -86,7 +86,16 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($cdn) -or $cdn -match '[/\s]') { throw 'CDN_HOST secret is empty or invalid' }
           $url = "https://$cdn/dsh-build-requests/$requestId/request.json?t=${{ github.run_id }}-${{ github.run_attempt }}"
           $out = Join-Path $env:RUNNER_TEMP 'request.json'
-          Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing -MaximumRedirection 5
+          $attempt = 0
+          while ($true) {
+            $attempt += 1
+            Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+            & "$env:SystemRoot\System32\curl.exe" -fsSL --max-time 60 --retry 2 --retry-delay 2 --retry-all-errors -o $out $url
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $out)) { break }
+            if ($attempt -ge 5) { throw "request.json download failed after $attempt attempts (curl exit $LASTEXITCODE)" }
+            Write-Warning "request.json download attempt $attempt failed (curl exit $LASTEXITCODE); retrying..."
+            Start-Sleep -Seconds (5 * $attempt)
+          }
           $size = (Get-Item -LiteralPath $out).Length
           if ($size -gt 262144) { throw "request.json too large: $size bytes" }
           $actual = (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant()
