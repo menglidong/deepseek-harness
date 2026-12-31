@@ -23,10 +23,19 @@ const PACKAGER_SKILL_FILES = [
 
 interface AsarHeader {
   files?: Record<string, AsarHeader>
-  size?: number
-  offset?: number
+  size?: number | string
+  offset?: number | string
   unpacked?: boolean
   link?: string
+}
+
+function asarNumber(value: number | string | undefined): number | undefined {
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0 ? value : undefined
+  if (typeof value === 'string' && /^\d+$/u.test(value)) {
+    const parsed = Number(value)
+    return Number.isSafeInteger(parsed) ? parsed : undefined
+  }
+  return undefined
 }
 
 function readAsarHeader(asarPath: string): { header: AsarHeader; dataStart: number; size: number } {
@@ -67,7 +76,7 @@ function asarEntryExists(asarPath: string, unpackedRoot: string, relPath: string
   if (node === undefined) return false
   if (node.unpacked === true) return existsSync(join(unpackedRoot, relPath))
   if (node.link !== undefined) return true
-  return typeof node.size === 'number'
+  return asarNumber(node.size) !== undefined
 }
 
 function readAsarEntryText(asarPath: string, unpackedRoot: string, relPath: string): string {
@@ -75,13 +84,15 @@ function readAsarEntryText(asarPath: string, unpackedRoot: string, relPath: stri
   const node = asarNode(header, relPath)
   if (node === undefined) throw new Error(`app.asar is missing ${relPath}`)
   if (node.unpacked === true) return readFileSync(join(unpackedRoot, relPath), 'utf8')
-  if (typeof node.size !== 'number' || typeof node.offset !== 'number' || dataStart + node.offset + node.size > size) {
+  const entrySize = asarNumber(node.size)
+  const entryOffset = asarNumber(node.offset)
+  if (entrySize === undefined || entryOffset === undefined || dataStart + entryOffset + entrySize > size) {
     throw new Error(`app.asar entry ${relPath} has an invalid offset or size`)
   }
-  const buffer = Buffer.alloc(node.size)
+  const buffer = Buffer.alloc(entrySize)
   const fd = openSync(asarPath, 'r')
   try {
-    if (readSync(fd, buffer, 0, node.size, dataStart + node.offset) !== node.size) {
+    if (readSync(fd, buffer, 0, entrySize, dataStart + entryOffset) !== entrySize) {
       throw new Error(`app.asar entry ${relPath} is truncated`)
     }
   } finally {

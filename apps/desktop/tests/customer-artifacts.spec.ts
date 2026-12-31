@@ -25,11 +25,11 @@ function tempDir(prefix: string): string {
 interface FakeAsarNode {
   files?: Record<string, FakeAsarNode>
   size?: number
-  offset?: number
+  offset?: number | string
 }
 
 /** Build a minimal asar archive with real entry contents. */
-function writeFakeAsar(path: string, entries: Record<string, string>): void {
+function writeFakeAsar(path: string, entries: Record<string, string>, options: { stringOffsets?: boolean } = {}): void {
   const header: FakeAsarNode = { files: {} }
   const contents: Buffer[] = []
   let offset = 0
@@ -44,7 +44,7 @@ function writeFakeAsar(path: string, entries: Record<string, string>): void {
     const last = segments[segments.length - 1] as string
     const bytes = Buffer.from(text, 'utf8')
     node.files ??= {}
-    node.files[last] = { size: bytes.length, offset }
+    node.files[last] = options.stringOffsets ? { size: bytes.length, offset: String(offset) } : { size: bytes.length, offset }
     offset += bytes.length
     contents.push(bytes)
   }
@@ -96,6 +96,7 @@ function makeUnpacked(options: {
   appId?: string
   profileDirName?: string
   executableName?: string
+  stringOffsets?: boolean
 }): string {
   const dir = tempDir('dsh-customer-unpacked-')
   const resources = join(dir, 'resources')
@@ -116,7 +117,7 @@ function makeUnpacked(options: {
     entries['dsh/node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-packager/SKILL.md'] = '# skill\n'
     entries['dsh/node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-packager/scripts/dsh-packager/bin/dsh-packager.mjs'] = '//\n'
   }
-  writeFakeAsar(join(resources, 'app.asar'), entries)
+  writeFakeAsar(join(resources, 'app.asar'), entries, { stringOffsets: options.stringOffsets })
   return dir
 }
 
@@ -144,6 +145,18 @@ describe('verify packaged customer artifacts', () => {
       profileDirName: 'acme-dsh',
       executableName: 'acme',
     })
+  })
+
+  it('passes when real packaged asar stores entry offsets as numeric strings', () => {
+    const unpacked = makeUnpacked({ bundleText, skillPresent: true, stringOffsets: true })
+    const result = verifyCustomerArtifacts({
+      unpackedDir: unpacked,
+      bundleText,
+      keyId: 'acme-key',
+      embedPackager: true,
+    })
+    expect(result.asarSkillPresent).toBe(true)
+    expect(result.appId).toBe('com.acme.harness')
   })
 
   it('fails when the packaged identity does not match the signed profile', () => {
