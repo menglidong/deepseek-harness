@@ -264,8 +264,8 @@ jobs:
             bundleSha256 = $env:BUNDLE_SHA256
             keyId = $env:KEY_ID
             embedPackager = ($env:EMBED_PACKAGER -eq 'true')
-            enabledBundles = (ConvertFrom-Json $env:ENABLED_BUNDLES_JSON)
-            disabledHostRows = (ConvertFrom-Json $env:DISABLED_HOST_ROWS_JSON)
+            enabledBundles = @(ConvertFrom-Json $env:ENABLED_BUNDLES_JSON)
+            disabledHostRows = @(ConvertFrom-Json $env:DISABLED_HOST_ROWS_JSON)
             sourceCommit = $env:GITHUB_SHA
             workflowRef = $env:GITHUB_WORKFLOW_REF
             runner = $env:RUNNER_NAME
