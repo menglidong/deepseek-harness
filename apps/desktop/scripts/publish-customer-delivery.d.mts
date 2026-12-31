@@ -17,7 +17,6 @@ export interface PublishCustomerDeliveryResult {
 
 export interface PublishCustomerDeliveryOptions {
   readonly artifactDir: string
-  readonly qiniuModuleDir: string
   readonly customerCode: string
   readonly buildVersion: string
   readonly env?: NodeJS.ProcessEnv

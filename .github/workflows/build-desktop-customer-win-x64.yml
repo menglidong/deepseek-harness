@@ -289,13 +289,6 @@ jobs:
           )
           Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value ($summary -join "`n")
 
-      - name: Cache qiniu publisher dependency
-        if: success() && steps.package_unsigned.outcome == 'success'
-        uses: actions/cache@v4
-        with:
-          path: apps/desktop/.desktop-build/qiniu-publisher/node_modules
-          key: windows-qiniu-publisher-7.15.2
-
       - name: Publish customer delivery to Qiniu
         if: success() && steps.package_unsigned.outcome == 'success'
         shell: pwsh
@@ -307,13 +300,7 @@ jobs:
           QINIU_ZONE: z2
         run: |
           $ErrorActionPreference = 'Stop'
-          $work = Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\.desktop-build\qiniu-publisher'
-          New-Item -ItemType Directory -Force $work | Out-Null
-          if (-not (Test-Path (Join-Path $work 'node_modules\qiniu\package.json'))) {
-            Push-Location $work
-            try { npm install --no-audit --no-fund qiniu@7.15.2 } finally { Pop-Location }
-          }
-          node apps/desktop/scripts/publish-customer-delivery.mjs 'apps/desktop/.desktop-build/dsh-customer/out' $work $env:CUSTOMER_CODE $env:BUILD_VERSION
+          node apps/desktop/scripts/publish-customer-delivery.mjs 'apps/desktop/.desktop-build/dsh-customer/out' $env:CUSTOMER_CODE $env:BUILD_VERSION
           if ($LASTEXITCODE -ne 0) { throw 'customer delivery publish failed' }
 
       - uses: actions/upload-artifact@v4
