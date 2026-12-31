@@ -1,6 +1,7 @@
 /** Resolve target-owned Desktop outputs and shared package caches. */
 
 import { isAbsolute, join, resolve } from 'node:path'
+import { resolveDesktopBrandIdentity } from './desktop-brand-identity.mjs'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const BUILD_ROOT = join(APP_ROOT, '.desktop-build')
@@ -98,21 +99,28 @@ export function preparedElectronExecutable(directory, platform) {
  * Locate the executable and resources installed by electron-builder's directory target.
  * @param {string} artifacts Target artifact output directory.
  * @param {import('./desktop-build-paths.mjs').DesktopBuildTarget} target Desktop build target.
+ * @param {NodeJS.ProcessEnv} environment Packaging environment carrying optional customer brand identity.
  * @returns {{ executable: string, resources: string }} Paths used to smoke the assembled application.
  */
-export function unpackedDesktopPaths(artifacts, target) {
+export function unpackedDesktopPaths(artifacts, target, environment = process.env) {
   assertSupportedTarget(target)
   const directories = {
     'win-x64': 'win-unpacked', 'win-arm64': 'win-arm64-unpacked', 'linux-x64': 'linux-unpacked',
     'mac-x64': 'mac', 'mac-arm64': 'mac-arm64',
   }
   const directory = join(artifacts, directories[target])
+  const identity = resolveDesktopBrandIdentity(environment)
   if (!target.startsWith('mac-')) {
     const windows = target.startsWith('win-')
-    return { executable: join(directory, windows ? 'GAIA.exe' : 'gaia'), resources: join(directory, 'resources') }
+    const executable = windows
+      ? `${identity.branded ? identity.executableName : 'GAIA'}.exe`
+      : (identity.branded ? identity.executableName : 'gaia')
+    return { executable: join(directory, executable), resources: join(directory, 'resources') }
   }
-  const root = join(directory, 'GAIA.app', 'Contents')
-  return { executable: join(root, 'MacOS', 'GAIA'), resources: join(root, 'Resources') }
+  const appName = identity.branded ? `${identity.productName}.app` : 'GAIA.app'
+  const root = join(directory, appName, 'Contents')
+  const executable = identity.branded ? identity.executableName : 'GAIA'
+  return { executable: join(root, 'MacOS', executable), resources: join(root, 'Resources') }
 }
 
 /**

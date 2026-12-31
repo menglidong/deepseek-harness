@@ -87,6 +87,24 @@ describe('desktop build paths', () => {
     })
   })
 
+  it('locates the branded customer executable in unpacked artifacts', () => {
+    const bundle = Buffer.from(JSON.stringify({
+      schemaVersion: 1,
+      algorithm: 'ed25519',
+      payloadJson: JSON.stringify({
+        'tenant-profile.json': JSON.stringify({
+          projectKey: 'acme',
+          brand: { productName: 'Acme 助手', appId: 'com.acme.dsh', protocol: { scheme: 'acme' } },
+        }),
+      }),
+    })).toString('base64')
+    const environment = { DSH_TENANT_BRANDED_IDENTITY: '1', DSH_TENANT_PROFILE_B64: bundle }
+    expect(unpackedDesktopPaths('out', 'win-x64', environment)).toEqual({
+      executable: join('out', 'win-unpacked', 'acme.exe'),
+      resources: join('out', 'win-unpacked', 'resources'),
+    })
+  })
+
   it('locates the extracted and assembled Linux executables and resources', () => {
     const paths = desktopTargetBuildPaths('linux-x64')
     expect(preparedElectronExecutable(paths.electron, 'linux')).toBe(join(paths.electron, 'electron'))

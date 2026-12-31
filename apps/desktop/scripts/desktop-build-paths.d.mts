@@ -64,9 +64,10 @@ export function preparedElectronExecutable(directory: string, platform: 'darwin'
  * Locate the executable and resources installed by electron-builder's directory target.
  * @param artifacts Target artifact output directory.
  * @param target Desktop build target.
+ * @param environment Packaging environment carrying optional customer brand identity.
  * @returns Paths used to smoke the assembled application.
  */
-export function unpackedDesktopPaths(artifacts: string, target: DesktopBuildTarget): { executable: string, resources: string }
+export function unpackedDesktopPaths(artifacts: string, target: DesktopBuildTarget, environment?: NodeJS.ProcessEnv): { executable: string, resources: string }
 
 /**
  * Resolve the paths owned by the target selected in a packaging environment.
