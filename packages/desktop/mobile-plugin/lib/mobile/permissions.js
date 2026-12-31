@@ -214,6 +214,9 @@ const MAP = Object.freeze({
   '/api/mobile/v1/paired-devices': V.VIEW,
   '/api/mobile/v1/model-meta': V.VIEW,
   '/api/mobile/v1/model-meta/apply': V.CONFIG,
+  // 模型参数覆盖（宿主 override store）：读那份预览归 view，写要改这台电脑的模型参数归 config。
+  '/api/mobile/v1/model-overrides': V.VIEW,
+  '/api/mobile/v1/model-overrides/apply': V.CONFIG,
   '/api/mobile/v1/llm/providers': V.VIEW,
   '/api/mobile/v1/llm/models': V.VIEW,
   '/api/mobile/v1/host-settings': { GET: V.VIEW, POST: V.CONFIG },

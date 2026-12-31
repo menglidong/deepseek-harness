@@ -87,6 +87,8 @@ const channels = require('../mobile/channels.js');
 // （那是设备凭据库，管的是手机，不是宿主 Key）。
 const credentialApi = require('../mobile/credentials.js');
 const modelCaps = require('../mobile/model-caps.js');
+// 模型参数覆盖（宿主的 override store，与上面的 model-caps 是两条独立通道）。
+const modelOverrides = require('../mobile/model-overrides.js');
 const deepSeekAccount = require('../mobile/deepseek-account.js');
 const skills = require('../mobile/skills.js');
 // 技能编辑的写侧（列表 / 读全文 / 新建 / 保存 / 删除 / 回收站），见 mobile/skill-write.js。
@@ -1298,6 +1300,11 @@ function registerMobileRoutes(deps) {
   // 边界 —— 内置渠道不在这份清单里，apply 一律 409。
   route('/api/mobile/v1/model-meta', modelCaps.handleModelMeta)
   route('/api/mobile/v1/model-meta/apply', modelCaps.handleModelMetaApply)
+  // 模型参数覆盖（见 mobile/model-overrides.js）：读写单模型的上下文窗口与输出上限，走宿主
+  // override store。白名单、乐观锁、错误映射都在那一层；读不出能力时回 200 supported:false，
+  // 让 App 把这一屏降成只读而不是报错。
+  route('/api/mobile/v1/model-overrides', modelOverrides.handleModelOverrides)
+  route('/api/mobile/v1/model-overrides/apply', postOnly(modelOverrides.handleModelOverridesWrite))
   route('/api/mobile/v1/channels', channels.handleChannels)
   route('/api/mobile/v1/channels/discover', channels.handleChannelDiscover)
   route('/api/mobile/v1/channels/save', channels.handleChannelSave)

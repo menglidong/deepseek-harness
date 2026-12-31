@@ -76,6 +76,9 @@ function safeModelsValue(value, language = 'en') {
             // 上游清单每项可带 badge：拍平成本地化后的字符串 + 合法 tone，没有就不挂这个键。
             ...modelBadgeOf(model, language),
             ...(typeof model.description === 'string' ? { description: model.description.slice(0, MODEL_DESCRIPTION_MAX) } : {}),
+            // 宿主算完覆盖后的有效窗口/输出上限：模型管理那一屏要拿它当基线，没有就不下发。
+            ...(Number.isInteger(model.contextWindow) && model.contextWindow > 0 ? { contextWindow: model.contextWindow } : {}),
+            ...(Number.isInteger(model.defaultMaxTokens) && model.defaultMaxTokens > 0 ? { defaultMaxTokens: model.defaultMaxTokens } : {}),
             ...(model.reasoning && typeof model.reasoning === 'object' && Array.isArray(model.reasoning.efforts)
               ? { reasoning: {
                 efforts: model.reasoning.efforts
