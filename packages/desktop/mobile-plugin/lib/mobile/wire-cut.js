@@ -197,9 +197,48 @@ const DROPPED_EVENT_TYPES = new Set([
   'tool/ptc-dispatch-start',
 ]);
 
+/**
+ * 移动端提示词的 rpcId 前缀（宿主原样回带在 `user/message` 的 `source.rpcId` 上）。
+ *
+ * 与 `history-derive.js` 的 `MOBILE_PROMPT_RPC_PREFIX` 同值。这里不复用那个函数
+ * （`clientMessageIdFromSource`）：`history-derive.js` 已经 require 了本文件，反向再引一次
+ * 就成环，`module-split.test.cjs` 的查环会红。两份判据必须一致 —— 直播与历史重同步对不上号，
+ * 手机那行的乐观气泡就会变成重复行。
+ */
+const MOBILE_RPC_PREFIX = 'mobile:';
+
+/** 从一条用户消息（`user/message` 的 data 本身）取移动端的 clientMessageId。 */
+function clientMessageIdOf(message) {
+  if (!message || typeof message !== 'object') return undefined;
+  if (typeof message.clientMessageId === 'string' && message.clientMessageId) return message.clientMessageId;
+  const source = message.source;
+  if (!source || typeof source !== 'object' || source.kind !== 'user' || typeof source.rpcId !== 'string') return undefined;
+  return source.rpcId.startsWith(MOBILE_RPC_PREFIX)
+    ? source.rpcId.slice(MOBILE_RPC_PREFIX.length) || undefined
+    : undefined;
+}
+
+/**
+ * 一条 `user/message`：**只添不改**，把 `clientMessageId` 挂到 `data` 上（`data.message`
+ * 这种带壳形状也一并挂）。手机发出去时的那条乐观行只有客户端 id 可对，直播帧里没有它，
+ * 这一轮正文就会先「凭空多出一条」再被历史重同步纠回去。
+ */
+function cutUserMessageEvent(event) {
+  const data = event && event.data;
+  if (!data || typeof data !== 'object') return event;
+  const message = data.message && typeof data.message === 'object' ? data.message : null;
+  const id = clientMessageIdOf(data) || (message ? clientMessageIdOf(message) : '');
+  if (!id) return event;
+  if (data.clientMessageId === id && (!message || message.clientMessageId === id)) return event;
+  const nextData = { ...data, clientMessageId: id };
+  if (message) nextData.message = { ...message, clientMessageId: id };
+  return { ...event, data: nextData };
+}
+
 function cutEvent(event, names) {
   if (!event || typeof event !== 'object') return event;
   if (event.type === 'assistant/message') return cutAssistantEvent(event);
+  if (event.type === 'user/message') return cutUserMessageEvent(event);
   if (event.type === 'assistant/chunk') return cutAssistantChunkEvent(event);
   if (event.type === 'tool/result') {
     const source = event.data && event.data.message && event.data.message.source;
@@ -258,6 +297,8 @@ function createToolNameIndex() {
 module.exports = {
   ARGUMENT_KEEP_TOOLS,
   OUTPUT_KEEP_TOOLS,
+  MOBILE_RPC_PREFIX,
+  clientMessageIdOf,
   cutEvent,
   cutAssistantBlock,
   cutAssistantContent,
@@ -265,5 +306,6 @@ module.exports = {
   cutToolCallEvent,
   cutToolResultContent,
   cutToolResultEvent,
+  cutUserMessageEvent,
   createToolNameIndex,
 };

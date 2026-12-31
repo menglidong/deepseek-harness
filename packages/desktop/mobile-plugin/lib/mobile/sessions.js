@@ -35,6 +35,7 @@ const { rememberSessionListProjection } = require('./session-list-snapshot.js');
 const {
   SESSIONS_PREVIEW_LIMIT, globalRowsFromSummaries, applyDeviceOverlay, applyMirrorOverlay,
   previewCandidatesOf, fillCachedPreviews, bodyFromRows, buildDeviceListBody, withoutSubagentRows,
+  windowListBody, liteSessionBody,
 } = require('./session-list-rows.js');
 const { resolveEventAttachments } = require('./attachments.js');
 const { recordTurnFromHistory, applyReminderFields, applyGlobalTurnFields } = require('./completion.js');
@@ -121,6 +122,24 @@ async function handleSessions(ctx, req, res) {
     offset: Number.isFinite(parsedOffset) ? Math.max(0, Math.floor(parsedOffset)) : 0,
     limit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(200, Math.floor(parsedLimit))) : 50,
   } : null;
+  // 默认视图的两条新读法（对标第二轮，都是**可选增量**）：
+  // `sessionId=<id>` 只要这一条（在叠完设备提醒的行上筛，0 或 1 条），`limit` / `offset`
+  // 把整份清单切成一窗。两者都只在内存里切，不改投影、不改 `revision` 的整份语义。
+  // 一个参数都不带时窗口为空对象意义下的「不切」：老客户端照旧拿整份 items，
+  // 不会被突然截成 50 条。非法值（负数、小数、0 或超界的 limit）一律按不带处理。
+  const singleSessionId = archivedOnly ? '' : (url.searchParams.get('sessionId') || '').trim();
+  // 读法与上面那条归档分页分开：这里必须看**参数在不在**，不能沿用 `?? 50` 的缺省值，
+  // 否则不带 limit 的老客户端会被莫名截成一窗。
+  const rawOffset = url.searchParams.has('offset') ? Number(url.searchParams.get('offset')) : 0;
+  const rawLimit = url.searchParams.has('limit') ? Number(url.searchParams.get('limit')) : 0;
+  const windowOffset = Number.isSafeInteger(rawOffset) && rawOffset > 0 ? rawOffset : 0;
+  const windowLimit = Number.isSafeInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 200) : 0;
+  const window = !archivedOnly && (windowLimit > 0 || windowOffset > 0)
+    ? { offset: windowOffset, limit: windowLimit } : null;
+  // 条件刷新的短路只对「整份、无筛」的请求成立：那一发回的是 `{unchanged:true}` 而不带
+  // items，而单条筛 / 切窗的那一发正等着拿这几行。老客户端不会把 rev 与这两条参数同时
+  // 发来（这是第二轮才有的组合），所以这条门槛不改变任何既有行为。
+  const conditionalRev = revEligible && !singleSessionId && !window;
   // 投影只覆盖默认视图的整份列表：归档子集是同一批会话的另一个子集，分页又只取一页，
   // 两者都不能拿默认视图的投影冒充。`fresh=1` 是写后刷新，必须让宿主重新说一遍。
   const snapshotEligible = !wantFresh && !archivedOnly && !page;
@@ -140,15 +159,17 @@ async function handleSessions(ctx, req, res) {
   // 正是从一份没法确认的旧投影来的，即便重建结果恰好同指纹，也要把整份清单给出去。
   let projectionUntrusted = false;
   const respond = (status, body) => {
-    const unchanged = status === 200 && revEligible && !projectionUntrusted ? unchangedListBody(body, rev) : null;
-    return sendJson(res, status, unchanged || body);
+    const shaped = windowListBody(body, { sessionId: singleSessionId, page: window });
+    const unchanged = status === 200 && conditionalRev && !projectionUntrusted ? unchangedListBody(shaped, rev) : null;
+    return sendJson(res, status, unchanged || shaped);
   };
   // 拿旧投影兜底时**必须标 stale**：这份 body 是上一次成功构建的结果，不是宿主此刻的答案。
   // 和实时读长得一样的话，App 会把它当一次干净对账（syncedAt 前进、补拉停掉），此后
   // `?rev=` 又一直命中同一枚指纹 —— 侧栏就停在旧清单上再也换不回来（见 App 的 unconfirmed
   // 判据）。这里也不走 `respond` 的 unchanged 短路：几十字节的「没变」同样会把这层旧内容
   // 说成新鲜的。
-  const respondStale = (body) => sendJson(res, 200, { ...body, stale: true });
+  const respondStale = (body) => sendJson(res, 200,
+    { ...windowListBody(body, { sessionId: singleSessionId, page: window }), stale: true });
   const staleFallbackBody = () => (projection.rows
     ? deriveDeviceListBody(ctx, deviceKey, projection.rows, null, projection.contentChangedAt, includeChildRows)
     : null);
@@ -279,7 +300,7 @@ async function buildSessionsResponse(ctx, deviceKey = 'legacy', _generation = un
   const mirrorShape = buildOptions.mirror === true;
   const dropSeqAtStart = projection.summaryDropSeq || 0;
   if (buildsProjection) projection.building = (projection.building || 0) + 1;
-  let rawSummaries, archived, pinned, scheduled, aux, global, rows, generatedAt, registeredGeneration = null;
+  let rawSummaries, archived, pinned, workspaceIds, scheduled, aux, global, rows, generatedAt, registeredGeneration = null;
   try {
     const { value, error } = unwrap(await callSessions(ctx, 'list', {}, 'mobile', undefined, { fresh }));
     if (error) return { status: 400, body: { ok: false, error } };
@@ -301,7 +322,7 @@ async function buildSessionsResponse(ctx, deviceKey = 'legacy', _generation = un
     // 归档会话在这里剔除，与桌面端侧边栏行为一致：宿主 sessions.list 自己不过滤归档，
     // 「哪些会话已归档」只存在于 workspaceRegistry.archivedSessionIds（见 workspaceSessionFlags）。
     // 清理时已删日志的 ID 也要压住：宿主 list 或 workspace.list 的短暂旧快照不能让它们复活。
-    ({ archived, pinned } = await workspaceSessionFlags(ctx));
+    ({ archived, pinned, workspaceIds } = await workspaceSessionFlags(ctx));
     // 行首那只时钟的判据：这一条会话还有没有活动的自动化任务（见 session-schedule-mark.js）。
     // 与置顶 / 归档同一个位置取，一次目录查询喂满整份列表，别在渲染层逐行发请求。
     scheduled = await activeScheduleSessions(ctx);
@@ -313,7 +334,7 @@ async function buildSessionsResponse(ctx, deviceKey = 'legacy', _generation = un
       if (!key.startsWith('session:') || typeof entry?.branch !== 'string' || !entry.branch) continue;
       isolationBranches.set(key.slice('session:'.length), entry.branch);
     }
-    aux = { archived, pinned, scheduled, isolationBranches, archivedOnly };
+    aux = { archived, pinned, workspaceIds, scheduled, isolationBranches, archivedOnly };
     // 全局行只认这一轮的全量结果：宿主原样摘要 + 同一轮取到的上下文。归档子集 / 分页不是
     // 默认视图的整份清单，不能拿来替换全局投影。
     global = globalRowsFromSummaries(ctx, rawSummaries, aux);
@@ -378,10 +399,20 @@ async function buildSessionsResponse(ctx, deviceKey = 'legacy', _generation = un
   return bodyFromRows(rows, page, generatedAt);
 }
 
-/** GET /api/mobile/v1/session?sessionId=…（token） */
+/** GET /api/mobile/v1/session?sessionId=…（token）· 带 `lite=1` 时只读清单投影那一行 */
 async function handleSession(ctx, req, res) {
-  const sessionId = new URL(req.url, 'http://x').searchParams.get('sessionId');
+  const url = new URL(req.url, 'http://x');
+  const sessionId = url.searchParams.get('sessionId');
   if (!sessionId) return sendJson(res, 400, { ok: false, error: { code: 'bad-request', message: '缺少 sessionId' } });
+  // `lite=1`：App 只要这一行的状态（标题 / cwd / 运行态 / 挂起卡 / 上一轮结果），不要正文窗口。
+  // 完整那条路要先读一段 history 折预览，正是手机端切会话时最贵的一发。行从清单投影取 —— 与
+  // `/sessions` 同一份 globalRowsFromSummaries + 同一个 applyDeviceOverlay，两边说法不会分叉。
+  // 投影里还没有这条（冷启动、或它刚从别处冒出来）就退回完整那条路：lite 是省时间的优化，
+  // 不是新的语义，绝不能因为「投影还没建」把一条存在的会话报成 404。
+  if (url.searchParams.get('lite') === '1') {
+    const session = liteSessionBody(ctx, canonicalDeviceKey(req), sessionId);
+    if (session) return sendJson(res, 200, { ok: true, lite: true, session });
+  }
   const { value, error } = unwrap(await callSessions(ctx, 'history', { sessionId, maxMessages: HISTORY_FOR_ENRICH }));
   if (error) return sendJson(res, 400, { ok: false, error });
   const events = (value && value.events) || [];

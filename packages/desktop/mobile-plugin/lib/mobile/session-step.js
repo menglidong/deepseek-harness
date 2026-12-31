@@ -152,8 +152,9 @@ async function historyStep(ctx, { sessionId, kind, callId, seq, index, resultSeq
     const failed = (envelope ? envelope.isError === true : false) || (message && message.isError === true);
     const code = result.data && result.data.error && typeof result.data.error.code === 'string'
       ? result.data.error.code : undefined;
-    state = toolResultState({ isError: failed || result.data.error != null, code });
-    const text = capText(textOfParts(parts));
+    const rawOut = textOfParts(parts);
+    state = toolResultState({ isError: failed || result.data.error != null, code, output: rawOut, name: call.block && call.block.name });
+    const text = capText(rawOut);
     output = text.text;
     if (text.truncated) diffs = undefined;
     const meta = result.data && result.data.meta;

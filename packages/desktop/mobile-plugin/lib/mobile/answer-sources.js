@@ -127,7 +127,11 @@ function stepsByTurnOf(events) {
     if (event?.type !== 'tool/result') continue;
     const id = resultCallId(event);
     if (!id) continue;
-    results.set(id, toolResultState({ isError: !successfulResult(event), code: event.data?.error?.code }));
+    const msgContent = event.data?.message?.content;
+    const env = Array.isArray(msgContent) && msgContent.length === 1 && msgContent[0] && typeof msgContent[0] === 'object' && typeof msgContent[0].type !== 'string' ? msgContent[0] : null;
+    const blocks = env ? (Array.isArray(env.content) ? env.content : []) : (Array.isArray(msgContent) ? msgContent : []);
+    const outText = blocks.map((p) => (p && typeof p.text === 'string' ? p.text : '')).filter(Boolean).join('');
+    results.set(id, toolResultState({ isError: !successfulResult(event), code: event.data?.error?.code, output: outText }));
   }
   const push = (turn, entry) => {
     if (!byTurn.has(turn)) {

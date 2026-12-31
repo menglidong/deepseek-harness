@@ -395,7 +395,7 @@ function noteLiveEvent(ctx, sessionId, event, writerId) {
       .join('');
     const diffs = data.meta && Array.isArray(data.meta.diffs) ? data.meta.diffs : undefined;
     const code = data.error && typeof data.error.code === 'string' ? data.error.code : undefined;
-    const state = toolResultState({ isError: isError || data.error != null, code });
+    const state = toolResultState({ isError: isError || data.error != null, code, output, name: current.name });
     turn.tools.set(callId, {
       ...current,
       output: output.length > TEXT_MAX ? output.slice(0, TEXT_MAX) : output,

@@ -237,7 +237,8 @@ async function handleSend(ctx, req, res, codex = codexCommands) {
     if (normalized.code === MODEL_UNAVAILABLE_ERROR.code) invalidateSessionModels(ctx, req, body.sessionId);
     return sendJson(res, 400, { ok: false, error: continuation ? continuationError(normalized) : normalized });
   }
-  sendJson(res, 200, { ok: true, accepted: true });
+  const cidEcho = typeof body.clientMessageId === 'string' && body.clientMessageId ? body.clientMessageId : '';
+  sendJson(res, 200, { ok: true, accepted: true, ...(cidEcho ? { clientMessageId: cidEcho } : {}) });
 }
 
 /** POST /api/mobile/v1/session/read（token）{sessionId}：清除完成提醒。 */

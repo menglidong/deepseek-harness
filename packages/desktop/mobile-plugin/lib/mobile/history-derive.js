@@ -203,6 +203,10 @@ function buildToolResultMap(events) {
     const src = msg.source;
     if (!src || typeof src.callId !== 'string') continue;
     const kept = cutToolResultEvent(e, toolNames.nameOf(src.callId));
+    const tname = toolNames.nameOf(src.callId);
+    // 失败判定读原始事件正文（cutToolResultEvent 会把非白名单工具正文剪掉），下发仍用 cut 后的 output
+    const rawText = toolResultParts(e.data.message).parts
+      .map((part) => (part && typeof part.text === 'string' ? part.text : '')).filter(Boolean).join('');
     const { parts, isError } = toolResultParts(kept.data.message);
     const code = kept.data.error && typeof kept.data.error.code === 'string' ? kept.data.error.code : undefined;
     const output = parts.map((part) => {
@@ -213,6 +217,8 @@ function buildToolResultMap(events) {
     // `seq` 只给「按需取详情」用：手机点开这一步时拿它去回拉那一小窗事件。
     map.set(src.callId, {
       isError: isError || kept.data.error != null,
+      ...(tname ? { name: tname } : {}),
+      ...(rawText ? { failText: rawText.slice(0, 12000) } : {}),
       code,
       ...(Number.isSafeInteger(e.seq) ? { seq: e.seq } : {}),
       ...(output ? { output } : {}),

@@ -510,6 +510,27 @@ function sendIdempotencyStateOf(ctx) {
 }
 
 /**
+ * 幂等表的封顶：4096 条，超了按写入顺序丢最老的 256 条。
+ *
+ * 成功记录原本一路留到进程结束，而键是 `sessionId:clientMessageId` —— 电脑挂几天、
+ * 手机发几千轮之后，这张表只跟着长，且没有任何地方读它（重投窗口早过了）。去重只需覆盖
+ * 「刚发出去那一会儿」：真被重投命中的记录都在表的尾部，按插入顺序丢头部即可。
+ * 在途的那几条也一视同仁——同一 ctx 同时挂着 4096 发未落地的提示词远超现实。
+ */
+const MAX_SEND_IDEMPOTENCY_ENTRIES = 4096;
+const SEND_IDEMPOTENCY_EVICT = 256;
+
+/** 插入新键之前调用：`state` 是 sendIdempotencyStateOf(ctx) 那张 Map（迭代序＝插入序）。 */
+function trimSendIdempotency(state) {
+  if (state.size < MAX_SEND_IDEMPOTENCY_ENTRIES) return;
+  let left = SEND_IDEMPOTENCY_EVICT;
+  for (const key of state.keys()) {
+    state.delete(key);
+    if (--left <= 0) break;
+  }
+}
+
+/**
  * 同一个投递 id 在一次会话里只真正跑一次：成功之后记录留到进程结束，失败立刻释放。
  *
  * 要防「请求超时、但那一发其实已经交给宿主了」这一档：App 会拿同一个 clientMessageId 再发一次
@@ -526,6 +547,7 @@ function promptOnceFor(ctx, key, run, onAccepted) {
 
   const promise = Promise.resolve().then(run);
   const record = { promise, accepted: false };
+  trimSendIdempotency(state);
   state.set(key, record);
   const release = () => { if (state.get(key) === record) state.delete(key); };
   promise.then(
@@ -667,6 +689,7 @@ module.exports = {
   rememberPresentedFileStatsPaths,
   forgetPresentedFileStatsForPath,
   sendIdempotencyStateOf,
+  MAX_SEND_IDEMPOTENCY_ENTRIES,
   promptOnceFor,
   writeIdempotencyStateOf,
   environmentUpdateQueueOf,

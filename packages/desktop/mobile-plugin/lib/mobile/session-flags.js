@@ -18,6 +18,28 @@ const approvals = require('./approvals.js');
 const questions = require('./questions.js');
 
 /**
+ * 同一次 `workspace.list` 快照里的会话归属表：`sessionId → workspaceId`。
+ *
+ * 建一次给整份列表用（`session-list-rows.js` 只在行里查这张表），**绝不逐行发 RPC**。
+ * 一条会话同时挂在两个工作区下时不猜：把它从表里摘掉，那一行就不带 workspaceId。
+ */
+function workspaceIdMapOf(items) {
+  const map = new Map();
+  const seen = new Set();
+  for (const row of Array.isArray(items) ? items : []) {
+    const workspaceId = row && typeof row.workspaceId === 'string' ? row.workspaceId.trim() : '';
+    if (!workspaceId || !Array.isArray(row.sessionIds)) continue;
+    for (const sessionId of row.sessionIds) {
+      if (typeof sessionId !== 'string' || !sessionId) continue;
+      if (seen.has(sessionId)) { map.delete(sessionId); continue; }
+      seen.add(sessionId);
+      map.set(sessionId, workspaceId);
+    }
+  }
+  return map;
+}
+
+/**
  * 宿主的两个会话集合（同一次 `workspace.list` 快照里拿到）：
  *
  * - `archivedSessionIds`：已归档会话。`sessions.list` 自身不过滤归档，移动端必须自己读。
@@ -41,10 +63,13 @@ async function workspaceSessionFlags(ctx) {
     const archived = idSetOf('archivedSessionIds');
     // 判据只看归档那一格：置顶是画图用的，缺了顶多个图钉，不值得让它把归档判断一起拖死。
     const pinned = idSetOf('pinnedSessionIds') ?? new Set();
-    if (!archived) return { archived: new Set(), pinned, known: false };
-    return { archived, pinned, known: true };
+    // 会话归属与工作区清单同一份快照：顺手把 sessionId → workspaceId 建出来，
+    // 移动端清单那一格就不用再发第二次 workspace.list。
+    const workspaceIds = workspaceIdMapOf(value && value.items);
+    if (!archived) return { archived: new Set(), pinned, workspaceIds, known: false };
+    return { archived, pinned, workspaceIds, known: true };
   } catch {
-    return { archived: new Set(), pinned: new Set(), known: false };
+    return { archived: new Set(), pinned: new Set(), workspaceIds: new Map(), known: false };
   }
 }
 

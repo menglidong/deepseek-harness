@@ -23,6 +23,9 @@ const { resolveEventAttachments } = require('./attachments.js');
 const { createTextImageBudget, withTextImageSignature } = require('./local-images.js');
 const { entryWindowPayload } = require('./entry-window.js');
 const { withPresentedFileStats } = require('./presented-file-stats.js');
+// 宿主事件日志的两条读法都在 session-range.js：afterSeq 走真区间（拿不到在线句柄时这里
+// 会安静回退到下面的历史窗口），beforeSeq 只借它的窗口对齐。
+const { handleRangeMessages, alignEntryWindow } = require('./session-range.js');
 
 const MESSAGES_DEFAULT_LIMIT = 50, TOOL_LOOKBACK_EVENTS = 120;  // 默认条数 / 倒着翻页时多看几条（只为认出这一轮的工具结果）
 
@@ -119,6 +122,15 @@ async function handleMessages(ctx, req, res) {
   if (wantThin) entryWindowPayload(payload, limit);
 
   const signal = requestSignal(res);
+  // 增量那一发优先向宿主拿 (afterSeq, head] 这一段真区间（见 session-range.js）。子代理地址
+  // 不在这一路（它有自己的 durable 地址），子会话照旧走历史。句柄拿不到、宿主没有 readEvents、
+  // 或读法抛错都回 false —— 下面那条 200 事件窗口路径一字不动，老宿主与老客户端行为不变。
+  if (afterSeq !== null && !hasSubagentAddress) {
+    try {
+      if (await handleRangeMessages(ctx, res, { sessionId, afterSeq, signal })) return;
+    } catch { /* 区间读没走成：回退到历史窗口 */ }
+    if (signal.aborted) return;
+  }
   let value;
   let error;
   try {
@@ -140,8 +152,11 @@ async function handleMessages(ctx, req, res) {
   const translationUpdates = afterSeq === null ? [] : allEvents.map(entry => entry.event || entry)
     .filter(event => validTranslation(event) && event.seq > afterSeq);
   const refreshTranslated = translationUpdates.length > 0;
-  const lookback = beforeSeq !== null && allEvents.length > limit ? allEvents.slice(0, -limit) : null;
-  const events = lookback ? allEvents.slice(-limit) : allEvents;
+  // 倒着翻页时把窗口起点对齐到一轮的开头（见 session-range.js 的 alignEntryWindow）；
+  // 其余两路照旧整窗折叠，`lookback` 为空。
+  const { events, lookback } = beforeSeq !== null
+    ? alignEntryWindow(allEvents, limit)
+    : { events: allEvents, lookback: null };
   // 增量：游标之后的事件才是要发的行，但**折叠**仍按整窗做（见下）。
   // 一页历史共用一个内联图片预算：正文里的本机图片越多，越靠后的那些保持字面 markdown，
   // 而不是让单次响应无限膨胀（见 local-images.js 的三级预算）。
@@ -190,6 +205,11 @@ async function handleMessages(ctx, req, res) {
   // 增量那一发（带 afterSeq）一律只回状态：调用方手上已有一份会话，整窗重发等于每 15 秒
   // 把最近两百条的工具输出再传一次；入口裁剪那一发不带补丁（过程块已摘掉、无处可打）。
   const toolResults = wantThin ? [] : toolResultPatchesFor(events, items, { bodies: afterSeq === null });
+  // 跨段那一份：回溯格里躺着调用、区间里躺着结果（或反过来）的配对，只看窗口就认不出来。
+  // 老字段 `toolResults` 一个字节不动，这份只额外挂到新键 `toolResultUpdates` 上 ——
+  // 老客户端忽略未知字段，新客户端拿它补那些屏幕上有、这一页窗口里没有的工具卡。
+  const toolResultUpdates = wantThin || (beforeSeq === null && afterSeq === null)
+    ? [] : toolResultPatchesFor(events.concat(lookback || []), items, { bodies: false });
   const seqs = events.map(eventSeqOf).filter((seq) => Number.isSafeInteger(seq) && seq >= 0);
   const oldestSeq = seqs.length ? Math.min(...seqs) : null;
   // A truncated history window is not a complete incremental answer. Keep the
@@ -209,6 +229,7 @@ async function handleMessages(ctx, req, res) {
     ...(oldestSeq !== null ? { oldestSeq } : {}),
     ...(resyncRequired ? { resyncRequired: true } : {}),
     ...(toolResults.length ? { toolResults } : {}),
+    ...(toolResultUpdates.length ? { toolResultUpdates } : {}),
   });
 }
 

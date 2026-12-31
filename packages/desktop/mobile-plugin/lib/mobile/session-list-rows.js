@@ -24,7 +24,7 @@ const { listRevision } = require('../shared/list-revision.js');
 const { listTitle } = require('./history-derive.js');
 const { deviceTurnOf, applyGlobalTurnFields, observeRunningSummaries } = require('./completion.js');
 const { lastTurnOf } = require('./session-last-turn.js');
-const { deletedSessionIdsOf, sessionPreviewStateOf } = require('./session-cache.js');
+const { deletedSessionIdsOf, sessionPreviewStateOf, sessionListProjectionOf } = require('./session-cache.js');
 const { pendingInteractionOf } = require('./session-flags.js');
 const { withActiveParents } = require('./session-active.js');
 
@@ -82,6 +82,9 @@ function globalRowsFromSummaries(ctx, rawSummaries, aux) {
   const pinned = aux.pinned instanceof Set ? aux.pinned : new Set();
   const scheduled = aux.scheduled instanceof Set ? aux.scheduled : new Set();
   const isolationBranches = aux.isolationBranches instanceof Map ? aux.isolationBranches : new Map();
+  // 会话归属的工作区：同一轮 `workspace.list` 快照里建好的 sessionId → workspaceId 表
+  // （见 session-flags.js 的 workspaceIdMapOf）。查表，不在这里逐行发 RPC。
+  const workspaceIds = aux.workspaceIds instanceof Map ? aux.workspaceIds : new Map();
   const archivedOnly = aux.archivedOnly === true;
   const allSummaries = activeSummaries.filter((item) => item && !deleted.has(item.sessionId)
     && (archivedOnly === archived.has(item.sessionId)));
@@ -92,6 +95,9 @@ function globalRowsFromSummaries(ctx, rawSummaries, aux) {
     const fact = lastTurnOf(ctx, s.sessionId);
     // 待处理标记：判据与后台监控共用一份（见 session-flags.js），别再在这里写第二份。
     const pendingInteraction = pendingInteractionOf(s.sessionId, s);
+    // 归属工作区：摘要自己带的最准，其次查那张一次建好的表；查不到就不带这一格。
+    const workspaceId = (typeof s.workspaceId === 'string' && s.workspaceId.trim())
+      || workspaceIds.get(s.sessionId) || '';
     const base = {
       sessionId: s.sessionId,
       title: listTitle(s),
@@ -106,6 +112,9 @@ function globalRowsFromSummaries(ctx, rawSummaries, aux) {
       ...(fact ? { lastTurn: fact } : {}),
       blank: !!s.blank,
       cwd: s.cwd || null,
+      // 这条会话属于哪个工作区（App 的多工作区分组与「点进去开哪个目录」的校验用）。
+      // 不进 REVISION_FIELDS：它跟着 cwd 一起定，不会单独漂，没必要为此打散一次条件刷新。
+      ...(workspaceId ? { workspaceId } : {}),
       // 会话定档的 Agent 预设（宿主 session.list 摘要里带，用来显示会话当前预设）。
       ...(typeof s.agentPreset === 'string' && s.agentPreset ? { agentPreset: s.agentPreset } : {}),
       // 置顶来自 workspace.list 的 pinnedSessionIds（宿主 session.list 摘要里没有这个字段），
@@ -171,7 +180,7 @@ function applyMirrorOverlay(ctx, rows) {
  * @param {object} ctx
  * @param {string} deviceKey 完成态是设备维度的，必须按调用方设备算
  * @param {unknown[]} rawSummaries 宿主 sessions.list 的原样 items
- * @param {{archived: Set<string>, pinned: Set<string>, scheduled: Set<string>, isolationBranches: Map<string,string>, archivedOnly?: boolean}} aux
+ * @param {{archived: Set<string>, pinned: Set<string>, scheduled: Set<string>, isolationBranches: Map<string,string>, workspaceIds: Map<string,string>, archivedOnly?: boolean}} aux
  */
 function rowsFromSummaries(ctx, deviceKey, rawSummaries, aux) {
   const global = globalRowsFromSummaries(ctx, rawSummaries, aux);
@@ -244,6 +253,47 @@ function bodyFromRows(rows, page = null, generatedAt = Date.now()) {
 }
 
 /**
+ * 整份清单响应 → 这一发要的窗口：先按 `sessionId` 筛成单条，再按 `limit` / `offset` 切。
+ *
+ * 只在**内存里**切：行数组已经是叠加过设备提醒的完整投影，切片不再碰宿主。顶层 `revision`
+ * 与 `emptyConfirmed` 保持**整份清单**的语义（`bodyFromRows` 是按未分页的 items 算的），
+ * `?rev=` 的契约是「整份内容没变」，切成一页不能把它降级成一页的指纹；`hasMore` 反过来是
+ * 窗口维度的 —— 这一页之后整份清单里还有没有行。
+ */
+function windowListBody(body, { sessionId = null, page = null } = {}) {
+  if (!sessionId && !page) return body;
+  const all = body && Array.isArray(body.items) ? body.items : null;
+  if (all === null) return body; // 错误形状（没有 items）不动它
+  const matched = sessionId ? all.filter((item) => item && item.sessionId === sessionId) : all;
+  // `limit` 为 0 表示「只给了 offset」：从这一格切到末尾，不是切出空的一窗。
+  const items = page ? matched.slice(page.offset, page.limit > 0 ? page.offset + page.limit : matched.length) : matched;
+  return {
+    ...body,
+    items,
+    hasMore: page ? page.offset + items.length < matched.length : false,
+  };
+}
+
+/**
+ * `GET /session?lite=1` 的那一行：从清单投影里取，**一次宿主 RPC 都不发**。
+ *
+ * 判据与清单同源（同一份 `globalRowsFromSummaries` 的产物 + 同一个 `applyDeviceOverlay`），
+ * 所以侧栏那行与详情页头部不会出现两种说法。`lastSeq` 这里给不出真值——行上没有事件序号，
+ * 而给它读一段 history 正是 lite 要省掉的那一发 —— 置 0 并由调用方标 `lite: true`，
+ * 客户端据此知道正文水位要另外问 `/session/head` 或走一次增量。
+ */
+function liteSessionBody(ctx, deviceKey, sessionId) {
+  const projection = sessionListProjectionOf(ctx);
+  const row = Array.isArray(projection.rows)
+    ? projection.rows.find((item) => item && item.base && item.base.sessionId === sessionId)
+    : null;
+  if (!row) return null;
+  const { rows } = applyDeviceOverlay(ctx, deviceKey, [row]);
+  const { lastMessage: _dropPreview, ...session } = rows[0].base;
+  return { ...session, lastSeq: 0 };
+}
+
+/**
  * 从全局投影行派生某台手机的响应体：只叠已读 / 提醒与已折好的预览。
  *
  * `includeSubagents` 默认 true，**只在这台手机声明了「能按父会话单独取子会话」时才关掉**：
@@ -278,6 +328,8 @@ module.exports = {
   previewCandidatesOf,
   fillCachedPreviews,
   bodyFromRows,
+  windowListBody,
+  liteSessionBody,
   withoutSubagentRows,
   buildDeviceListBody,
   buildMirrorListBody,
