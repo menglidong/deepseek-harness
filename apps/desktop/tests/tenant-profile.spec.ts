@@ -536,6 +536,38 @@ describe('desktop tenant profile', () => {
     expect(readFileSync(gaiaStable, 'utf8')).toBe('gaia-profile-must-not-be-read')
   })
 
+  it('upgrades a branded bootstrap profile when the embedded signed bundle has a newer configVersion', () => {
+    const { privateKey, publicBase64 } = keyPair()
+    const resources = tempDir('dsh-tenant-resources-')
+    const userData = tempDir('dsh-tenant-userdata-')
+    const programData = tempDir('dsh-tenant-programdata-')
+    const appData = tempDir('dsh-tenant-appdata-')
+    const stale = signedBundle(privateKey, manifest({ configVersion: 3 }))
+    const bundled = signedBundle(privateKey, manifest({ configVersion: 4 }))
+    writeFileSync(join(resources, 'tenant-public-keys.json'), JSON.stringify({ 'test-key': publicBase64 }))
+    writeFileSync(join(resources, 'tenant-profile.json'), bundled.bundle)
+    const stable = join(appData, 'acme-dsh', 'tenant-profile.json')
+    mkdirSync(join(appData, 'acme-dsh'), { recursive: true })
+    writeFileSync(stable, stale.bundle)
+    const env = { ProgramData: programData, APPDATA: appData }
+    const loaded = loadDesktopTenantProfile({
+      env, resourcesPath: resources, userDataPath: userData, appVersion: BASE_VERSION, packaged: true, platform: 'win32', arch: 'x64',
+      profileDirName: 'acme-dsh',
+    })
+    expect(loaded?.manifest.configVersion).toBe(4)
+    expect(readFileSync(stable, 'utf8')).toBe(bundled.bundle)
+
+    const newer = signedBundle(privateKey, manifest({ configVersion: 5, tenantId: 'tenant-custom' }))
+    writeFileSync(stable, newer.bundle)
+    const kept = loadDesktopTenantProfile({
+      env, resourcesPath: resources, userDataPath: userData, appVersion: BASE_VERSION, packaged: true, platform: 'win32', arch: 'x64',
+      profileDirName: 'acme-dsh',
+    })
+    expect(kept?.manifest.configVersion).toBe(5)
+    expect(kept?.manifest.tenantId).toBe('tenant-custom')
+    expect(readFileSync(stable, 'utf8')).toBe(newer.bundle)
+  })
+
   it('replaces an obsolete bundled default on upgrade while preserving custom stable profiles', () => {
     const { privateKey, publicBase64 } = keyPair()
     const resources = tempDir('dsh-tenant-resources-')

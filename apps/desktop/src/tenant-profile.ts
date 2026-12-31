@@ -695,7 +695,7 @@ export function resolveTenantUpdate(
   const feedOrigin = distribution.feedOrigin ?? manifest.runtime.origin
   const feedProjectKey = distribution.feedProjectKey
   const feedPath = feedProjectKey === undefined
-    ? `${target}`
+    ? target
     : `${feedProjectKey}/${target}`
   return {
     enabled: true,
@@ -823,13 +823,29 @@ function migrateObsoleteBundledProfile(
   const bundledPath = join(options.resourcesPath, TENANT_PROFILE_FILENAME)
   if (!existsSync(bundledPath)) return located
   const stableText = readFileSync(located.path, 'utf8')
-  const obsolete = options.obsoleteBundledProfileHashes ?? OBSOLETE_BUNDLED_PROFILE_SHA256
-  const stableHash = createHash('sha256').update(stableText, 'utf8').digest('hex')
-  if (!obsolete.includes(stableHash)) return located
   const bundledText = readFileSync(bundledPath, 'utf8')
   if (bundledText === stableText) return located
-  verifyTenantProfileBundle(bundledText, keys, options.appVersion)
-  writeProfileFile(located.path, bundledText)
+  const obsolete = options.obsoleteBundledProfileHashes ?? OBSOLETE_BUNDLED_PROFILE_SHA256
+  const stableHash = createHash('sha256').update(stableText, 'utf8').digest('hex')
+  if (obsolete.includes(stableHash)) {
+    verifyTenantProfileBundle(bundledText, keys, options.appVersion)
+    writeProfileFile(located.path, bundledText)
+    return located
+  }
+  // Branded builds own their bootstrap copy; a newer signed bundle replaces a stale seeded profile.
+  if (profileDirName === TENANT_PROFILE_DIR_NAME) return located
+  let stableManifest
+  let bundledManifest
+  try {
+    stableManifest = verifyTenantProfileBundle(stableText, keys, options.appVersion).manifest
+    bundledManifest = verifyTenantProfileBundle(bundledText, keys, options.appVersion).manifest
+  } catch {
+    return located
+  }
+  if (bundledManifest.projectKey === stableManifest.projectKey
+    && bundledManifest.configVersion > stableManifest.configVersion) {
+    writeProfileFile(located.path, bundledText)
+  }
   return located
 }
 
