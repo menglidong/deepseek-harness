@@ -61,7 +61,7 @@ export interface VerifyCustomerArtifactsOptions {
   readonly bundleText: string
   readonly keyId: string
   readonly embedPackager: boolean
-  readonly modulesJson?: string
+  readonly modulesJson?: string | undefined
 }
 
 export interface VerifyCustomerArtifactsResult {
@@ -128,32 +128,37 @@ interface CliArgs {
   bundle: string
   keyId: string
   embedPackager: boolean
-  modules?: string
+  modules?: string | undefined
 }
 
 function parseCli(argv: readonly string[]): CliArgs {
   const values: Record<string, string> = {}
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
+    if (arg === undefined) throw new Error('unexpected end of arguments')
     if (!arg.startsWith('--')) throw new Error(`unexpected argument: ${arg}`)
     const name = arg.slice(2)
     const next = argv[++i]
     if (next === undefined || next.startsWith('--')) throw new Error(`missing value for --${name}`)
     values[name] = next
   }
-  for (const required of ['unpacked', 'bundle', 'key-id', 'embed-packager']) {
-    if (values[required] === undefined) {
-      throw new Error(`usage: verify-customer-artifacts.ts --unpacked <dir> --bundle <file> --key-id <id> --embed-packager true|false [--modules <file>] (missing --${required})`)
-    }
+  const unpacked = values.unpacked
+  const bundle = values.bundle
+  const keyId = values['key-id']
+  const embedPackager = values['embed-packager']
+  const usage = 'usage: verify-customer-artifacts.ts --unpacked <dir> --bundle <file> --key-id <id> '
+    + '--embed-packager true|false [--modules <file>]'
+  if (unpacked === undefined || bundle === undefined || keyId === undefined || embedPackager === undefined) {
+    throw new Error(usage)
   }
-  if (values['embed-packager'] !== 'true' && values['embed-packager'] !== 'false') {
+  if (embedPackager !== 'true' && embedPackager !== 'false') {
     throw new Error('--embed-packager must be true or false')
   }
   return {
-    unpacked: values.unpacked,
-    bundle: values.bundle,
-    keyId: values['key-id'],
-    embedPackager: values['embed-packager'] === 'true',
+    unpacked,
+    bundle,
+    keyId,
+    embedPackager: embedPackager === 'true',
     modules: values.modules,
   }
 }

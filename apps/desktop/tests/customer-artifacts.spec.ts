@@ -22,16 +22,22 @@ function tempDir(prefix: string): string {
   return dir
 }
 
+interface FakeAsarNode {
+  files?: Record<string, FakeAsarNode>
+  size?: number
+  offset?: number
+}
+
 /** Build a minimal asar archive whose header contains the given relative file paths. */
 function writeFakeAsar(path: string, filePaths: readonly string[]): void {
-  const header: { files: Record<string, unknown> } = { files: {} }
+  const header: FakeAsarNode = { files: {} }
   for (const rel of filePaths) {
     const segments = rel.split('/')
-    let node = header as { files?: Record<string, unknown> }
+    let node: FakeAsarNode = header
     for (const segment of segments) {
       node.files ??= {}
       if (!(segment in node.files)) node.files[segment] = { files: {} }
-      node = node.files[segment] as { files?: Record<string, unknown> }
+      node = node.files[segment] as FakeAsarNode
     }
     node.size = 1
     node.offset = 0

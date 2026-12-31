@@ -236,10 +236,10 @@ function toEnvLines(outputs: CustomerBuildOutputs): string[] {
 
 interface CliArgs {
   request: string
-  expectedSha256?: string
-  bundleOut?: string
-  githubEnv?: string
-  githubOutput?: string
+  expectedSha256?: string | undefined
+  bundleOut?: string | undefined
+  githubEnv?: string | undefined
+  githubOutput?: string | undefined
   repoRoot: string
   skipSkillCheck: boolean
 }
@@ -249,6 +249,7 @@ function parseCli(argv: readonly string[]): CliArgs {
   const booleans = new Set(['skip-skill-check'])
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
+    if (arg === undefined) throw new Error('unexpected end of arguments')
     if (!arg.startsWith('--')) throw new Error(`unexpected argument: ${arg}`)
     const name = arg.slice(2)
     if (booleans.has(name)) { values[name] = '1'; continue }
