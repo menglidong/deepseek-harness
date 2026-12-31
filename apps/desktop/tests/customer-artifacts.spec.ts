@@ -117,7 +117,7 @@ function makeUnpacked(options: {
     entries['dsh/node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-packager/SKILL.md'] = '# skill\n'
     entries['dsh/node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-packager/scripts/dsh-packager/bin/dsh-packager.mjs'] = '//\n'
   }
-  writeFakeAsar(join(resources, 'app.asar'), entries, { stringOffsets: options.stringOffsets })
+  writeFakeAsar(join(resources, 'app.asar'), entries, options.stringOffsets ? { stringOffsets: true } : {})
   return dir
 }
 
