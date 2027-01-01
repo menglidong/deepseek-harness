@@ -154,4 +154,118 @@ describe('WebAutomationTab', () => {
     wheel(100)
     expect(img.getAttribute('style')).not.toContain('width')
   })
+
+  const renderLiveFrame = (sessionId: string) => {
+    const view = render(<WebAutomationTab sessionId={sessionId} t={tStub} />)
+    const source = FakeEventSource.instances[FakeEventSource.instances.length - 1]!
+    act(() => {
+      source.emit({ type: 'init', state: sampleState, actions: [row] })
+      source.emit({ type: 'frame', data: 'FRAME_PAN', at: 1, pageLabel: 'p1' })
+      for (const item of [...rafCallbacks]) item.cb(1)
+      rafCallbacks = []
+    })
+    const img = view.container.querySelector('img') as HTMLImageElement
+    const stage = img.parentElement as HTMLElement
+    return { img, stage }
+  }
+
+  const pointer = (target: HTMLElement, type: string, values: MouseEventInit & { pointerId?: number } = {}): MouseEvent => {
+    const { pointerId = 1, ...init } = values
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: 1, ...init })
+    Object.defineProperty(event, 'pointerId', { value: pointerId })
+    act(() => { target.dispatchEvent(event) })
+    return event
+  }
+
+  const stubCapture = (el: HTMLElement): (() => number | undefined) => {
+    let captured: number | undefined
+    el.setPointerCapture = (id: number) => { captured = id }
+    el.hasPointerCapture = (id: number) => captured === id
+    el.releasePointerCapture = (id: number) => { if (captured === id) captured = undefined }
+    return () => captured
+  }
+
+  const wheelAt = (stage: HTMLElement, deltaY: number, clientX = 0, clientY = 0): void => {
+    const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY, clientX, clientY })
+    act(() => { stage.dispatchEvent(event) })
+  }
+
+  it('blocks native image drag while zoomed so dragging pans the stage instead of dropping an attachment', () => {
+    const { img, stage } = renderLiveFrame('sess-pan')
+    const captured = stubCapture(stage)
+    // At fit scale the frame stays natively draggable so users can still drop it into the composer.
+    expect(img.draggable).toBe(true)
+    expect(pointer(stage, 'pointerdown', { clientX: 10, clientY: 10 }).defaultPrevented).toBe(false)
+    pointer(stage, 'pointerup', { clientX: 10, clientY: 10, buttons: 0 })
+
+    wheelAt(stage, -100)
+    expect(img.draggable).toBe(false)
+
+    stage.scrollLeft = 100
+    stage.scrollTop = 60
+    expect(pointer(stage, 'pointerdown', { clientX: 200, clientY: 200 }).defaultPrevented).toBe(true)
+    expect(captured()).toBe(1)
+
+    const drag = new Event('dragstart', { bubbles: true, cancelable: true })
+    stage.dispatchEvent(drag)
+    expect(drag.defaultPrevented).toBe(true)
+
+    pointer(stage, 'pointermove', { clientX: 120, clientY: 170 })
+    expect(stage.scrollLeft).toBe(180)
+    expect(stage.scrollTop).toBe(90)
+
+    pointer(stage, 'pointermove', { pointerId: 2, clientX: 10, clientY: 10 })
+    expect(stage.scrollLeft).toBe(180)
+
+    pointer(stage, 'pointerup', { clientX: 120, clientY: 170, buttons: 0 })
+    expect(captured()).toBeUndefined()
+    pointer(stage, 'pointermove', { clientX: 0, clientY: 0 })
+    expect(stage.scrollLeft).toBe(180)
+
+    fireEvent.doubleClick(stage)
+    expect(img.draggable).toBe(true)
+    expect(stage.scrollLeft).toBe(0)
+    expect(stage.scrollTop).toBe(0)
+  })
+
+  it('ends panning on released buttons, lost capture, or window blur and ignores non-left buttons', () => {
+    const { stage } = renderLiveFrame('sess-pan-end')
+    stubCapture(stage)
+    wheelAt(stage, -100)
+    wheelAt(stage, -100)
+
+    expect(pointer(stage, 'pointerdown', { button: 2, buttons: 2, clientX: 100, clientY: 100 }).defaultPrevented).toBe(false)
+
+    stage.scrollLeft = 50
+    pointer(stage, 'pointerdown', { clientX: 100, clientY: 100 })
+    pointer(stage, 'pointermove', { clientX: 60, clientY: 100, buttons: 0 })
+    expect(stage.scrollLeft).toBe(50)
+    pointer(stage, 'pointermove', { clientX: 20, clientY: 100 })
+    expect(stage.scrollLeft).toBe(50)
+
+    pointer(stage, 'pointerdown', { clientX: 100, clientY: 100 })
+    pointer(stage, 'lostpointercapture', { clientX: 100, clientY: 100, buttons: 0 })
+    pointer(stage, 'pointermove', { clientX: 20, clientY: 100 })
+    expect(stage.scrollLeft).toBe(50)
+
+    pointer(stage, 'pointerdown', { clientX: 100, clientY: 100 })
+    act(() => { window.dispatchEvent(new Event('blur')) })
+    pointer(stage, 'pointermove', { clientX: 20, clientY: 100 })
+    expect(stage.scrollLeft).toBe(50)
+  })
+
+  it('keeps the point under the cursor stationary when wheel-zooming', () => {
+    const { img, stage } = renderLiveFrame('sess-anchor')
+    stage.getBoundingClientRect = () => ({ left: 10, top: 20, width: 400, height: 300 }) as DOMRect
+    img.getBoundingClientRect = () => ({ left: 10, top: 20, width: 400, height: 240 }) as DOMRect
+    Object.defineProperty(img, 'offsetWidth', { configurable: true, get: () => 400 * 1.15 })
+    Object.defineProperty(img, 'offsetHeight', { configurable: true, get: () => 240 * 1.15 })
+    Object.defineProperty(img, 'offsetLeft', { configurable: true, get: () => 0 })
+    Object.defineProperty(img, 'offsetTop', { configurable: true, get: () => 0 })
+
+    // Cursor sits at (200, 80) inside the image (50%, 1/3) and at offset (200, 80) from the stage origin.
+    wheelAt(stage, -100, 210, 100)
+    expect(stage.scrollLeft).toBeCloseTo(30)
+    expect(stage.scrollTop).toBeCloseTo(12)
+  })
 })

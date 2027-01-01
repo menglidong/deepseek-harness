@@ -1,7 +1,7 @@
 /** Right-Sidebar tab: live ego screenshot view, status/chips, and action log table. */
 
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { DragEvent as ReactDragEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { IconGlobeOutlineRegular, IconPlayOutlineRegular, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
@@ -123,42 +123,94 @@ export function WebAutomationTab({ sessionId, t }: TabProps) {
   const rafRef = useRef<number | null>(null)
   const pendingFrameRef = useRef<string | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
-  const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  const panRef = useRef<{ id: number; x: number; y: number; left: number; top: number } | null>(null)
+  const zoomAnchorRef = useRef<{ ratioX: number; ratioY: number; offsetX: number; offsetY: number } | null>(null)
   const [zoom, setZoom] = useState(1)
 
   useEffect(() => {
     const el = stageRef.current
     if (!el) return
     // Passive-by-default React onWheel cannot preventDefault, so bind natively: plain wheel zooms the
-    // preview instead of scrolling the panel column, and zoomed-in frames are panned by dragging.
+    // preview instead of scrolling the panel column, anchored at the pointer so the point under it stays put.
     const onWheel = (event: WheelEvent) => {
       if (!event.deltaY) return
       event.preventDefault()
       const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15
-      setZoom(prev => Math.min(8, Math.max(1, Math.round(prev * factor * 1000) / 1000)))
+      const next = Math.min(8, Math.max(1, Math.round(zoom * factor * 1000) / 1000))
+      if (next === zoom) return
+      const img = imgRef.current
+      const imgRect = img?.getBoundingClientRect()
+      const rect = el.getBoundingClientRect()
+      if (imgRect && imgRect.width > 0 && imgRect.height > 0) {
+        zoomAnchorRef.current = {
+          ratioX: Math.min(1, Math.max(0, (event.clientX - imgRect.left) / imgRect.width)),
+          ratioY: Math.min(1, Math.max(0, (event.clientY - imgRect.top) / imgRect.height)),
+          offsetX: event.clientX - rect.left,
+          offsetY: event.clientY - rect.top,
+        }
+      }
+      setZoom(next)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => {
       el.removeEventListener('wheel', onWheel)
     }
+  }, [zoom])
+
+  useLayoutEffect(() => {
+    const anchor = zoomAnchorRef.current
+    const el = stageRef.current
+    const img = imgRef.current
+    zoomAnchorRef.current = null
+    if (!anchor || !el || !img || zoom <= 1) return
+    el.scrollLeft = img.offsetLeft + anchor.ratioX * img.offsetWidth - anchor.offsetX
+    el.scrollTop = img.offsetTop + anchor.ratioY * img.offsetHeight - anchor.offsetY
+  }, [zoom])
+
+  const finishPan = useCallback(() => {
+    const pan = panRef.current
+    panRef.current = null
+    const el = stageRef.current
+    if (pan && el && typeof el.hasPointerCapture === 'function' && el.hasPointerCapture(pan.id)) {
+      el.releasePointerCapture(pan.id)
+    }
   }, [])
 
+  useEffect(() => {
+    const onBlur = (): void => { finishPan() }
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('blur', onBlur)
+      finishPan()
+    }
+  }, [finishPan])
+
+  // While zoomed, pan owns the gesture: letting native image drag start fires pointercancel, drops a
+  // Files entry onto the chat composer, and leaves the preview behind. At 1x native file drag stays intact.
   const handlePanStart = (event: ReactPointerEvent<HTMLDivElement>) => {
     const el = stageRef.current
-    if (!el || zoom <= 1) return
-    panRef.current = { x: event.clientX, y: event.clientY, left: el.scrollLeft, top: el.scrollTop }
-    el.setPointerCapture(event.pointerId)
+    if (!el || zoom <= 1 || event.button !== 0) return
+    panRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, left: el.scrollLeft, top: el.scrollTop }
+    event.preventDefault()
+    if (typeof el.setPointerCapture === 'function') el.setPointerCapture(event.pointerId)
   }
   const handlePanMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const el = stageRef.current
     const pan = panRef.current
-    if (!el || !pan) return
+    if (!el || !pan || event.pointerId !== pan.id) return
+    if (event.buttons !== 1) {
+      finishPan()
+      return
+    }
+    event.preventDefault()
     el.scrollLeft = pan.left - (event.clientX - pan.x)
     el.scrollTop = pan.top - (event.clientY - pan.y)
   }
   const handlePanEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
-    panRef.current = null
-    stageRef.current?.releasePointerCapture(event.pointerId)
+    if (panRef.current?.id === event.pointerId) finishPan()
+  }
+  const handleDragStart = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (zoom > 1) event.preventDefault()
   }
   // Rounded once here so the inline width and the badge never carry float noise like 114.99999999999999%.
   const zoomPercent = Math.round(zoom * 100)
@@ -304,14 +356,24 @@ export function WebAutomationTab({ sessionId, t }: TabProps) {
         onPointerMove={handlePanMove}
         onPointerUp={handlePanEnd}
         onPointerCancel={handlePanEnd}
+        onLostPointerCapture={handlePanEnd}
+        onDragStart={handleDragStart}
         onDoubleClick={() => {
+          finishPan()
+          zoomAnchorRef.current = null
           setZoom(1)
+          const el = stageRef.current
+          if (el) {
+            el.scrollLeft = 0
+            el.scrollTop = 0
+          }
         }}
       >
         <img
           ref={imgRef}
           className={zoom > 1 ? `${css.frame} ${css.frameZoomed}` : css.frame}
           alt=""
+          draggable={zoom <= 1}
           style={{ display: hasFrame ? 'block' : 'none', width: zoom > 1 ? `${zoomPercent}%` : undefined }}
         />
         {!hasFrame ? (

@@ -124,6 +124,9 @@
   justify-content: flex-start;
   overflow: auto;
   cursor: grab;
+  user-select: none;
+  touch-action: none;
+  overscroll-behavior: contain;
 }
 
 .stageZoomed:active {
@@ -131,11 +134,13 @@
 }
 
 .frameZoomed {
+  flex: none;
   width: auto;
   height: auto;
   max-width: none;
   max-height: none;
   object-fit: unset;
+  user-select: none;
 }
 
 .zoomHint {
