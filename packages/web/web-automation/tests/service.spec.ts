@@ -191,7 +191,7 @@ describe('WebAutomationService', () => {
     await service.start()
     const port = (service as unknown as { ingestPort: number }).ingestPort
     const internals = service as unknown as {
-      records: Map<string, { worker: { lastSeenAt: number; stoppingSince: number | null } | null }>
+      records: Map<string, { worker: { lastSeenAt: number; stoppingSince: number | null; handle: SubprocessHandle } | null }>
       reap: () => void
     }
 
