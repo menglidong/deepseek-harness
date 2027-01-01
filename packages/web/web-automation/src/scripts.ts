@@ -396,12 +396,22 @@ let reason = 'host-stop';
 
 ${TAB_HELPERS_JS}
 
+function withTimeout(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(label + ' timed out after ' + ms + 'ms')), ms);
+    }),
+  ]).finally(() => { if (timer) clearTimeout(timer); });
+}
+
 async function post(payload) {
   const res = await fetch('http://127.0.0.1:' + PORT + '/ingest', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: 'Bearer ' + TOKEN },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(2000),
+    signal: AbortSignal.timeout(4000),
   });
   if (!res.ok) throw new Error('ingest HTTP ' + res.status);
   return res.json();
@@ -416,8 +426,6 @@ async function main() {
   let lastFrameSentAt = 0;
   let lastData = '';
   let lastUrl = '';
-  let pageHandle = null;
-  let pageHandleLabel = null;
   let lastListAt = 0;
   let spacesCache = [];
   let loops = 0;
@@ -426,7 +434,7 @@ async function main() {
     loops++;
     try {
       if (Date.now() - lastListAt > 1000) {
-        const list = await listTaskSpaces();
+        const list = await withTimeout(listTaskSpaces(), 8000, 'listTaskSpaces');
         spacesCache = Array.isArray(list) ? list : [];
         lastListAt = Date.now();
       }
@@ -455,26 +463,18 @@ async function main() {
         await sleep(INTERVAL);
         continue;
       }
-      const task = await useTaskSpace(desiredSpace);
+      const task = await withTimeout(useTaskSpace(desiredSpace), 10000, 'useTaskSpace');
       if (!task || task.error) throw new Error(String((task && (task.error_code || task.error)) || 'useTaskSpace failed'));
-      const tabs = await __gaiaTabs(task);
+      const tabs = await withTimeout(__gaiaTabs(task), 8000, 'task.tabs');
       lastListAt = 0;
-      let label = __gaiaTargetLabel(tabs, desiredLabel);
-      if (pageHandle === null || pageHandleLabel !== label) {
-        pageHandle = task.page(label);
-        pageHandleLabel = label;
-        lastData = '';
-        lastUrl = '';
-      }
+      const label = __gaiaTargetLabel(tabs, desiredLabel);
+      // Resolve page.handle fresh each tick: task tabs can be replaced behind an unchanged label.
+      const pageHandle = task.page(label);
       const tabInfo = tabs.find(t => t.label === label);
       const currentUrl = String((tabInfo && tabInfo.url) || '');
-      // A navigation can leave the compositor surface untouched, yielding byte-identical frames.
-      // Treat a url change as "the picture must be re-read", never as an unchanged frame to drop.
-      const urlChanged = currentUrl !== lastUrl;
-      lastUrl = currentUrl;
-      if (urlChanged) lastData = '';
+      if (currentUrl !== lastUrl) { lastData = ''; lastUrl = currentUrl; }
       const params = await __gaiaCaptureParams(pageHandle, { format: 'jpeg', quality: QUALITY }, SCALE);
-      let shot = await pageHandle.cdp('Page.captureScreenshot', params, { timeout: 3000 });
+      const shot = await pageHandle.cdp('Page.captureScreenshot', params, { timeout: 3000 });
       const now = Date.now();
       let ctrl;
       if (shot && typeof shot.data === 'string' && (shot.data !== lastData || now - lastFrameSentAt > 1500)) {
@@ -486,23 +486,24 @@ async function main() {
       }
       lastOkAt = Date.now();
       if (ctrl && ctrl.stop) { stop = true; reason = 'host-stop'; }
-      if (ctrl && typeof ctrl.switchPageLabel === 'string') desiredLabel = ctrl.switchPageLabel;
+      if (ctrl && typeof ctrl.switchPageLabel === 'string') {
+        if (ctrl.switchPageLabel !== desiredLabel) lastData = '';
+        desiredLabel = ctrl.switchPageLabel;
+      }
       if (ctrl && typeof ctrl.switchSpaceName === 'string') desiredSpace = ctrl.switchSpaceName;
       if (!stop) await sleep(INTERVAL);
     } catch (err) {
+      lastListAt = 0;
       const message = String(err && (err.message || err) || 'preview error');
-      // Report degradation over the same channel; successful POST resets liveness.
       try {
-        const ctrl = await post({ type: 'status', status: 'degraded', spaceName: desiredSpace, tabs: [], message: message.slice(0, 200) });
+        const ctrl = await post({ type: 'status', status: 'degraded', tabs: [], message: message.slice(0, 200) });
         lastOkAt = Date.now();
-        pageHandle = null;
         if (ctrl && ctrl.stop) { stop = true; reason = 'host-stop'; }
       } catch {
-        lastListAt = 0;
-        pageHandle = null;
         if (Date.now() - lastOkAt < 30000) await sleep(1000);
       }
-      if (!stop) await sleep(300);
+      // Keep a broken ego session from pinning a half-dead worker forever: exit for host respawn.
+      if (!stop) process.exit(1);
     }
   }
   return { reason, loops };

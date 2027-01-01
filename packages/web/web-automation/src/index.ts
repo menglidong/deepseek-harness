@@ -56,6 +56,15 @@ function stringField(body: unknown, key: string, maxLength: number): string | nu
   return value
 }
 
+const SSE_HIGH_WATER_BYTES = 512 * 1024
+const SSE_MAX_PENDING_RELIABLE_BYTES = 32 * 1024 * 1024
+
+/**
+ * Coalescing SSE stream: init/action updates are delivered in order without loss, while realtime
+ * frames and state snapshots coalesce to their newest pending value under byte-measured backpressure.
+ * Flow control uses what is still queued (ReadableStream desiredSize under a byte sizing strategy),
+ * never cumulative bytes sent over the connection's lifetime.
+ */
 function sseResponse(
   request: Request,
   subscribe: (push: (event: unknown) => void, sendRaw: (text: string) => void) => () => void,
@@ -63,50 +72,104 @@ function sseResponse(
   const encoder = new TextEncoder()
   let cleanup: (() => void) | null = null
   let closed = false
-  let queuedApprox = 0
+  let queuedReliable: Uint8Array[] = []
+  let queuedReliableBytes = 0
+  let pendingFrame: Uint8Array | null = null
+  let pendingState: Uint8Array | null = null
+  let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null
+
+  const closeNow = (): void => {
+    if (closed) return
+    closed = true
+    queuedReliable = []
+    queuedReliableBytes = 0
+    pendingFrame = null
+    pendingState = null
+    try { cleanup?.() } catch { /* cleanup faults must not prevent closing */ }
+    cleanup = null
+    try { controllerRef?.close() } catch { /* already closed */ }
+  }
+
+  const hasPending = (): boolean => queuedReliable.length > 0 || pendingFrame !== null || pendingState !== null
+
+  const drain = (): void => {
+    const controller = controllerRef
+    if (closed || !controller) return
+    try {
+      while (hasPending() && (controller.desiredSize === null || controller.desiredSize > 0)) {
+        const firstReliable = queuedReliable.shift()
+        if (firstReliable !== undefined) {
+          queuedReliableBytes -= firstReliable.byteLength
+          controller.enqueue(firstReliable)
+          continue
+        }
+        const frame = pendingFrame
+        if (frame !== null) {
+          pendingFrame = null
+          controller.enqueue(frame)
+          continue
+        }
+        const state = pendingState
+        if (state !== null) {
+          pendingState = null
+          controller.enqueue(state)
+        }
+      }
+    } catch {
+      closeNow()
+    }
+  }
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
+      controllerRef = controller
       const sendRaw = (text: string): void => {
         if (closed) return
-        try {
-          controller.enqueue(encoder.encode(text))
-        } catch {
-          closed = true
-          cleanup?.()
-        }
+        const bytes = encoder.encode(text)
+        queuedReliable.push(bytes)
+        queuedReliableBytes += bytes.byteLength
+        drain()
       }
       const push = (event: unknown): void => {
         if (closed) return
         const record = event as { type?: string } | null
-        // Slow consumer protection: drop intermediate frames rather than growing memory unboundedly.
-        if (record && record.type === 'frame' && queuedApprox > 1_500_000) return
-        const line = `data: ${JSON.stringify(event)}\n\n`
-        queuedApprox += line.length
-        sendRaw(line)
-        if (queuedApprox > 4_000_000) {
-          closed = true
-          cleanup?.()
-          try { controller.close() } catch { /* already closed */ }
+        const bytes = encoder.encode(`data: ${JSON.stringify(event)}` + '\n\n')
+        if (record?.type === 'frame') pendingFrame = bytes
+        else if (record?.type === 'state') pendingState = bytes
+        else {
+          queuedReliable.push(bytes)
+          queuedReliableBytes += bytes.byteLength
+          // Only a consumer that never reads at all can accumulate this much action/log history.
+          if (queuedReliableBytes > SSE_MAX_PENDING_RELIABLE_BYTES) {
+            closeNow()
+            return
+          }
         }
+        drain()
       }
-      cleanup = subscribe(push, sendRaw)
-      const onAbort = (): void => {
-        if (closed) return
-        closed = true
-        cleanup?.()
-        cleanup = null
-        try { controller.close() } catch { /* already closed */ }
+      try {
+        cleanup = subscribe(push, sendRaw)
+      } catch {
+        closeNow()
+        return
       }
+      const onAbort = (): void => { closeNow() }
       if (request.signal.aborted) onAbort()
       else request.signal.addEventListener('abort', onAbort, { once: true })
     },
+    pull() {
+      drain()
+    },
     cancel() {
       closed = true
-      cleanup?.()
+      queuedReliable = []
+      queuedReliableBytes = 0
+      pendingFrame = null
+      pendingState = null
+      try { cleanup?.() } catch { /* already cleaned */ }
       cleanup = null
     },
-  })
+  }, new ByteLengthQueuingStrategy({ highWaterMark: SSE_HIGH_WATER_BYTES }))
 
   return new Response(stream, {
     status: 200,

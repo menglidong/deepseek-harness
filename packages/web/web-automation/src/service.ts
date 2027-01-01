@@ -40,6 +40,7 @@ interface WorkerInstance {
   handle: SubprocessHandle
   token: string
   startedAt: number
+  lastSeenAt: number
   stoppingSince: number | null
   restartAttempts: number
   stderrTail: string
@@ -74,6 +75,8 @@ const MAX_TOOL_STDOUT_BYTES = 4 * 1024 * 1024
 const MAX_STDERR_TAIL = 8192
 /** A worker that keeps heartbeating but sends no frame for this many ticks is showing a stale picture. */
 const STALE_FRAME_TICKS = 20
+/** A worker that sends nothing (not even heartbeats) for this long is hung on an unreturned ego call. */
+const WORKER_SILENT_MS = 20_000
 const ACTION_KINDS: WebAutomationActionKind[] = ['open', 'evaluate', 'snapshot', 'screenshot', 'console']
 
 /** Read a field an ego script returned as a string, without coercing objects to `[object Object]`. */
@@ -451,6 +454,10 @@ export class WebAutomationService {
       }
       return
     }
+    // Revival must cancel any pending stop, otherwise the reaper's stop backstop kills a healthy worker.
+    if (rec.worker && rec.worker.stoppingSince !== null) {
+      rec.worker.stoppingSince = null
+    }
     if (!rec.worker && this.ingestPort > 0) {
       void this.startWorker(rec).catch((error) => {
         rec.status = 'degraded'
@@ -487,7 +494,7 @@ export class WebAutomationService {
       stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' },
       graceMs: 3000,
     })
-    const instance: WorkerInstance = { handle, token, startedAt: Date.now(), stoppingSince: null, restartAttempts: 0, stderrTail: '' }
+    const instance: WorkerInstance = { handle, token, startedAt: Date.now(), lastSeenAt: Date.now(), stoppingSince: null, restartAttempts: 0, stderrTail: '' }
     rec.worker = instance
     handle.stdout?.on('data', () => { /* discard; drain to keep pipe flowing */ })
     handle.stderr?.on('data', (chunk: Buffer | string) => {
@@ -510,18 +517,22 @@ export class WebAutomationService {
         return
       }
       instance.restartAttempts += 1
-      const recentWindow = Date.now() - instance.startedAt
-      if (outcome.exitCode !== 0 && instance.restartAttempts <= 4) {
+      // A worker that streamed cleanly and later exited on its 30-minute deadline or self-heal is normal:
+      // restart it (only rapidly-crashing startups back off). Never leave a frozen picture showing "live".
+      const ageMs = Date.now() - instance.startedAt
+      const cleanExit = outcome.exitCode === 0 || outcome.exitCode === null
+      const livedLong = ageMs >= 60_000
+      if (instance.restartAttempts <= 4 || (cleanExit && livedLong)) {
         rec.status = 'degraded'
-        rec.statusDetail = (instance.stderrTail.trim().split(/\r?\n/).pop() || `preview exited (${String(outcome.exitCode)})`).slice(0, 200)
+        rec.statusDetail = (instance.stderrTail.trim().split(/\r?\n/).pop() || `preview restarting (${String(outcome.exitCode)})`).slice(0, 200)
         this.emitState(rec)
         const timer = setTimeout(() => {
           if (!this.disposed) this.evaluateWorker(rec)
         }, Math.min(10_000, 1200 * instance.restartAttempts))
         if (timer.unref) timer.unref()
       } else {
-        rec.status = recentWindow < 3000 ? 'degraded' : 'idle'
-        rec.statusDetail = instance.stderrTail.trim().slice(-200) || null
+        rec.status = 'degraded'
+        rec.statusDetail = instance.stderrTail.trim().slice(-200) || 'preview stopped after repeated failures'
         this.emitState(rec)
       }
     }).catch(() => {
@@ -539,14 +550,29 @@ export class WebAutomationService {
     if (this.disposed) return
     const now = Date.now()
     for (const rec of this.records.values()) {
-      this.evaluateWorker(rec)
-      // A live label with no frame for this long means the picture on screen is frozen, not current.
-      const staleMs = Math.max(3000, this.config.frameIntervalMs * STALE_FRAME_TICKS)
-      if (rec.worker && rec.status === 'live' && rec.lastFrameAt !== null && now - rec.lastFrameAt > staleMs) {
-        rec.status = 'degraded'
-        rec.statusDetail = `no frame for ${Math.round((now - rec.lastFrameAt) / 1000)}s`
-        this.emitState(rec)
+      // A visible session with a silent worker is not live: flag degraded and recycle the hung worker.
+      if (this.shouldWorkerRun(rec) && rec.worker) {
+        const sinceSeen = now - rec.worker.lastSeenAt
+        if (sinceSeen > WORKER_SILENT_MS) {
+          const hung = rec.worker
+          rec.status = 'degraded'
+          rec.statusDetail = `preview worker silent for ${Math.round(sinceSeen / 1000)}s; restarting`
+          this.emitState(rec)
+          this.workerTokens.delete(hung.token)
+          hung.stoppingSince = now
+          rec.worker = null
+          hung.handle.terminate()
+          this.evaluateWorker(rec)
+          continue
+        }
+        const staleMs = Math.max(3000, this.config.frameIntervalMs * STALE_FRAME_TICKS)
+        if (rec.status === 'live' && rec.lastFrameAt !== null && now - rec.lastFrameAt > staleMs) {
+          rec.status = 'degraded'
+          rec.statusDetail = `no frame for ${Math.round((now - rec.lastFrameAt) / 1000)}s`
+          this.emitState(rec)
+        }
       }
+      this.evaluateWorker(rec)
       if (rec.worker && rec.worker.stoppingSince !== null && now - rec.worker.stoppingSince > 8000) {
         rec.worker.handle.terminate()
         rec.worker.stoppingSince = now
@@ -585,6 +611,7 @@ export class WebAutomationService {
       }
       const msg = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>
       const rec = this.recordFor(sessionId)
+      if (rec.worker && rec.worker.token === token) rec.worker.lastSeenAt = Date.now()
       const stop = !this.shouldWorkerRun(rec)
       this.applyWorkerMessage(rec, msg)
       const control: Record<string, unknown> = { stop }

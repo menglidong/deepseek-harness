@@ -56,6 +56,14 @@ function makeFakeSpawner() {
   return { spawn, children }
 }
 
+function postIngest(port: number, token: string | undefined, body: unknown): Promise<Response> {
+  return fetch(`http://127.0.0.1:${port}/ingest`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+}
+
 function makeConfig(rootDir: string): ResolvedWebAutomationConfig {
   return {
     mode: 'tools',
@@ -100,11 +108,8 @@ describe('WebAutomationService', () => {
     const token = /const TOKEN = "([^"]+)";/.exec(script)?.[1]
     expect(token).toBeTruthy()
     const ingestUrl = `http://127.0.0.1:${port}/ingest`
-    const send = (authToken: string, body: unknown) => fetch(ingestUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${authToken}` },
-      body: JSON.stringify(body),
-    })
+    const send = (authToken: string, body: unknown): Promise<Response> => postIngest(port, authToken, body)
+    void ingestUrl
 
     expect((await send('wrong-token', { type: 'heartbeat' })).status).toBe(401)
 
@@ -175,6 +180,46 @@ describe('WebAutomationService', () => {
     internals.reap()
     expect(service.stateFor('sess-f').status).toBe('degraded')
     expect(service.stateFor('sess-f').statusDetail).toContain('no frame for')
+  })
+
+  it('cancels pending stop on revival and recycles workers that stop sending heartbeats', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'gaia-webauto-reap-'))
+    dirs.push(rootDir)
+    const fake = makeFakeSpawner()
+    const service = new WebAutomationService({ config: makeConfig(rootDir), spawnSubprocess: fake.spawn })
+    services.push(service)
+    await service.start()
+    const port = (service as unknown as { ingestPort: number }).ingestPort
+    const internals = service as unknown as {
+      records: Map<string, { worker: { lastSeenAt: number; stoppingSince: number | null } | null }>
+      reap: () => void
+    }
+
+    service.subscribeSession('sess-r', 'stream-r1', true, () => {})
+    await vi.waitFor(() => { expect(fake.children.length).toBe(1) }, { timeout: 5000 })
+    const first = internals.records.get('sess-r')!.worker!
+    const token = /const TOKEN = "([^"]+)";/.exec(fake.children[0]!.script)?.[1]
+    const ingest = (body: unknown): Promise<Response> => postIngest(port, token, body)
+
+    // Mark the stream hidden (schedules stopping), then make it visible again before the kill backstop.
+    service.setStreamVisible('sess-r', 'stream-r1', false)
+    expect(first.stoppingSince).not.toBeNull()
+    service.setStreamVisible('sess-r', 'stream-r1', true)
+    expect(first.stoppingSince).toBeNull()
+    internals.reap()
+    expect(first.handle.terminate).not.toHaveBeenCalled()
+
+    // Keep frames flowing so only heartbeat-silence (not frame staleness) triggers the recycle.
+    await ingest({ type: 'frame', pageLabel: 'p1', data: 'LIVE1', at: Date.now() })
+    expect(service.stateFor('sess-r').status).toBe('live')
+
+    // Simulate a worker stuck inside an ego await: no frame or heartbeat for >20s.
+    first.lastSeenAt = Date.now() - 60_000
+    internals.reap()
+    expect(service.stateFor('sess-r').status).toBe('degraded')
+    expect(service.stateFor('sess-r').statusDetail).toContain('silent for')
+    expect(first.handle.terminate).toHaveBeenCalled()
+    await vi.waitFor(() => { expect(fake.children.length).toBe(2) }, { timeout: 5000 })
   })
 
   it('records action lifecycle, persists history, and restores non-running statuses', async () => {

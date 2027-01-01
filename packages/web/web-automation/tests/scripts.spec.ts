@@ -146,13 +146,27 @@ describe('web-automation scripts and pure helpers', () => {
       port: 40002, token: 'tok', spaceName: 'gaia-abc', pageLabel: 'p1', intervalMs: 120, quality: 60,
     })
     // A url change forces a new frame instead of being deduped as an identical picture.
-    expect(worker).toContain('const urlChanged = currentUrl !== lastUrl;')
-    expect(worker).toContain("if (urlChanged) lastData = ''")
+    expect(worker).toContain("if (currentUrl !== lastUrl) { lastData = ''; lastUrl = currentUrl; }")
     expect(worker).toContain('tabs.find(t => t.label === label)')
+    // Never cache page handle across ticks: task tabs can be replaced behind the same label.
+    expect(worker).toContain('const pageHandle = task.page(label);')
+    expect(worker).not.toContain('pageHandleLabel')
     // The capture timeout was raised, and the blank-yielding fromSurface option stays out.
     expect(worker).toContain('timeout: 3000')
     expect(worker).not.toContain('timeout: 1500')
     expect(worker).not.toContain('fromSurface')
+  })
+
+  it('bounds preview ego awaits with timeouts and self-terminates on stalled session calls', () => {
+    const worker = buildPreviewWorkerScript({
+      port: 40012, token: 'tok', spaceName: 'gaia-abc', pageLabel: 'p1', intervalMs: 200, quality: 85,
+    })
+    expect(worker).toContain("withTimeout(listTaskSpaces(), 8000, 'listTaskSpaces')")
+    expect(worker).toContain("withTimeout(useTaskSpace(desiredSpace), 10000, 'useTaskSpace')")
+    expect(worker).toContain("withTimeout(__gaiaTabs(task), 8000, 'task.tabs')")
+    expect(worker).toContain('if (!stop) process.exit(1)')
+    // Worker self-terminates when loop budget expires so the host never leaves a stale picture running forever.
+    expect(worker).toContain('Date.now() - lastOkAt < 30000')
   })
 
   it('derives stable distinct space names and parses version strings', () => {
