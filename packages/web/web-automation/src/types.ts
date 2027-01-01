@@ -27,6 +27,8 @@ export interface WebAutomationConfig {
   environments?: string[]
   frameQuality?: number
   frameIntervalMs?: number
+  /** Pixel density multiplier for the streamed preview frame (1–3); layout is unchanged. */
+  frameScale?: number
   idleStopMs?: number
   maxActions?: number
   maxOutputChars?: number
@@ -41,6 +43,7 @@ export interface ResolvedWebAutomationConfig {
   environments: string[]
   frameQuality: number
   frameIntervalMs: number
+  frameScale: number
   idleStopMs: number
   maxActions: number
   maxOutputChars: number

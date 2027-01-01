@@ -42,9 +42,9 @@ describe('web-automation scripts and pure helpers', () => {
       buildWebOpenScript({ spaceName: 'gaia-test', url: evilUrl, pageLabel: 'p1' }),
       buildWebEvaluateScript({ spaceName: 'gaia-test', code: evilCode, timeoutMs: 20_000, maxChars: 3000 }),
       buildWebSnapshotScript({ spaceName: 'gaia-test', maxChars: 5000 }),
-      buildWebScreenshotScript({ spaceName: 'gaia-test', pageLabel: 'p1', format: 'png', quality: 60 }),
+      buildWebScreenshotScript({ spaceName: 'gaia-test', pageLabel: 'p1', format: 'png', quality: 60, scale: 2 }),
       buildWebConsoleScript({ spaceName: 'gaia-test', pageLabel: 'p1', limit: 50, peek: false }),
-      buildPreviewWorkerScript({ port: 12345, token: 'tok"abc', spaceName: 'gaia-test', pageLabel: null, intervalMs: 120, quality: 60 }),
+      buildPreviewWorkerScript({ port: 12345, token: 'tok"abc', spaceName: 'gaia-test', pageLabel: null, intervalMs: 120, quality: 60, scale: 2 }),
     ]
     for (const script of scripts) {
       expect(() => new AsyncFunction(script)).not.toThrow()
@@ -76,6 +76,7 @@ describe('web-automation scripts and pure helpers', () => {
       pageLabel: 'p2',
       intervalMs: 100,
       quality: 55,
+      scale: 2,
     })
     // Passive observer: never creates/finishes spaces, never calls console.log or process.env writes.
     expect(worker).not.toContain('createTaskSpace(')
@@ -91,11 +92,27 @@ describe('web-automation scripts and pure helpers', () => {
   })
 
   it('builds the evidence tools on the capture path measured against real ego lite', () => {
-    const shot = buildWebScreenshotScript({ spaceName: 'gaia-abc', pageLabel: 'p2', format: 'jpeg', quality: 70 })
+    const shot = buildWebScreenshotScript({ spaceName: 'gaia-abc', pageLabel: 'p2', format: 'jpeg', quality: 70, scale: 2 })
     // fromSurface:false returns a blank image on ego lite 0.6.6.28, so the capture call omits it.
-    expect(shot).toContain("Page.captureScreenshot', { format: \"jpeg\", quality: 70 }")
+    expect(shot).toContain('__gaiaCaptureParams(page, { format: "jpeg", quality: 70 }, 2)')
+    expect(shot).toContain("Page.captureScreenshot', params, { timeout: 8000 }")
+    // clip coordinates are document-space on ego lite 0.6.6.28: an origin of 0,0 while the page is
+    // scrolled lands on an unpainted region and yields a blank frame, so it must follow the scroll offset.
+    expect(shot).toContain('clip: { x: view.x || 0, y: view.y || 0, width: view.w, height: view.h, scale: rounded }')
+    expect(shot).toContain('window.scrollX')
+    expect(shot).toContain('window.scrollY')
+    // Pixel budget: a wide ego window must not stream megabyte frames for a ~430 CSS px panel, and the
+    // guard must never resample downward (verified live: 2560-wide window stays at native 2560 px).
+    expect(shot).toContain('const MAXW = 2048;')
+    expect(shot).toContain('if (view.w * density > MAXW) density = MAXW / view.w;')
+    expect(shot).toContain('if (density > 1) {')
+    // A viewport read that hangs or fails degrades to the clip-less capture instead of a blank picture.
+    expect(shot).toContain('viewport read timed out')
     expect(shot).toContain('ego lite returned no screenshot data')
     expect(shot).toContain('"p2"')
+
+    const flat = buildWebScreenshotScript({ spaceName: 'gaia-abc', format: 'png', quality: 60 })
+    expect(flat).toContain('__gaiaCaptureParams(page, { format: "png", quality: 60 }, 1)')
 
     const armed = buildWebConsoleScript({ spaceName: 'gaia-abc', limit: 20, peek: false })
     expect(armed).toContain('const LIMIT = 20;')
@@ -105,6 +122,23 @@ describe('web-automation scripts and pure helpers', () => {
     expect(armed).toContain('if (!PEEK) { buf.length = 0; persist(); }')
     const peeked = buildWebConsoleScript({ spaceName: 'gaia-abc', limit: 5, peek: true })
     expect(peeked).toContain('const PEEK = 1 === 1;')
+  })
+
+  it('clamps the capture density multiplier into 1-3 for both capture channels', () => {
+    const low = buildWebScreenshotScript({ spaceName: 'gaia-abc', format: 'png', quality: 60, scale: 0 })
+    expect(low).toContain('__gaiaCaptureParams(page, { format: "png", quality: 60 }, 1)')
+    const high = buildWebScreenshotScript({ spaceName: 'gaia-abc', format: 'png', quality: 60, scale: 9 })
+    expect(high).toContain('__gaiaCaptureParams(page, { format: "png", quality: 60 }, 3)')
+
+    const workerFlat = buildPreviewWorkerScript({
+      port: 40003, token: 'tok', spaceName: 'gaia-abc', pageLabel: null, intervalMs: 200, quality: 85, scale: -5,
+    })
+    expect(workerFlat).toContain('const SCALE = 1;')
+    const worker2x = buildPreviewWorkerScript({
+      port: 40004, token: 'tok', spaceName: 'gaia-abc', pageLabel: null, intervalMs: 200, quality: 85, scale: 2,
+    })
+    expect(worker2x).toContain('const SCALE = 2;')
+    expect(worker2x).toContain("__gaiaCaptureParams(pageHandle, { format: 'jpeg', quality: QUALITY }, SCALE)")
   })
 
   it('re-reads the picture when the page navigated under an unchanged frame', () => {

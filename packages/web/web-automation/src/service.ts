@@ -478,6 +478,7 @@ export class WebAutomationService {
       pageLabel: rec.desiredPageLabel ?? rec.activePageLabel,
       intervalMs: this.config.frameIntervalMs,
       quality: this.config.frameQuality,
+      scale: this.config.frameScale,
     })
     this.workerTokens.set(token, rec.sessionId)
     const handle = this.spawnSubprocess({
@@ -823,18 +824,20 @@ export class WebAutomationService {
   /** Shared execution wrapper for the `web_screenshot` tool: captures the page and writes it under the state dir. */
   async runWebScreenshot(
     sessionId: string,
-    args: { pageLabel?: string | undefined; format?: 'png' | 'jpeg' | undefined; fileName?: string | undefined },
+    args: { pageLabel?: string | undefined; format?: 'png' | 'jpeg' | undefined; fileName?: string | undefined; scale?: number | undefined },
     signal: AbortSignal | undefined,
   ): Promise<{ path: string; url: string; title: string; bytes: number }> {
     const rec = this.recordFor(sessionId)
     rec.lastToolAt = Date.now()
     this.evaluateWorker(rec)
     const format = args.format === 'jpeg' ? 'jpeg' : 'png'
+    const scale = Math.min(3, Math.max(1, Math.round(args.scale ?? this.config.frameScale)))
     const script = buildWebScreenshotScript({
       spaceName: rec.spaceName,
       pageLabel: args.pageLabel,
       format,
       quality: this.config.frameQuality,
+      scale,
     })
     const stdout = await this.runRawScript(script, signal, 60_000)
     const outcome = parseToolResult(stdout)

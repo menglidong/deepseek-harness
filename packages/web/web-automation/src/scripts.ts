@@ -272,23 +272,66 @@ export function buildWebConsoleScript(args: {
     return { messages, url: finalUrl, title, spaceName: String(task.name || ${space}), pageLabel: String(page.label || pageLabel), tabs };`)
 }
 
+function clampScale(value: number): number {
+  return Math.min(3, Math.max(1, Math.floor(value)))
+}
+
+const VIEW_METRICS_EXPR = '(function(){return {w: window.innerWidth, h: window.innerHeight, x: window.scrollX, y: window.scrollY};})()'
+
+/** Output pixel ceiling for a density-boosted capture; measured need is the ~430 CSS px preview column. */
+export const CAPTURE_MAX_WIDTH = 2048
+
+/**
+ * Adds a `clip` to CDP capture params so the picture is rendered at `scale`x pixel density without
+ * changing layout, capped so a wide ego window cannot stream megabyte frames. Measured on ego lite
+ * 0.6.6.28: clip coordinates are document-space and an off-screen region comes back unpainted, so the
+ * origin must follow the current scroll position, and a failed viewport read must fall back to the
+ * clip-less capture rather than a blank frame.
+ */
+const CAPTURE_SCALE_JS = `async function __gaiaCaptureParams(page, base, scale) {
+  if (!(scale > 1)) return base;
+  // Panel is ~430 CSS px wide; beyond this the extra pixels cost capture time and bandwidth nobody sees.
+  const MAXW = ${CAPTURE_MAX_WIDTH};
+  let timer;
+  try {
+    const view = await Promise.race([
+      page.evaluate(${JSON.stringify(VIEW_METRICS_EXPR)}),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('viewport read timed out')), 1200); }),
+    ]);
+    if (view && view.w > 0 && view.h > 0) {
+      let density = scale;
+      if (view.w * density > MAXW) density = MAXW / view.w;
+      // A wide window already carries more pixels than the panel can show; never resample downward.
+      if (density > 1) {
+        const rounded = Math.round(density * 100) / 100;
+        return Object.assign({}, base, { clip: { x: view.x || 0, y: view.y || 0, width: view.w, height: view.h, scale: rounded } });
+      }
+    }
+  } catch {} finally { if (timer) clearTimeout(timer); }
+  return base;
+}
+`
+
 /** Build a `web_screenshot` round script; the Host decodes the base64 payload and writes it to disk. */
 export function buildWebScreenshotScript(args: {
   spaceName: string
   pageLabel?: string | undefined
   format: 'png' | 'jpeg'
   quality: number
+  scale?: number | undefined
 }): string {
   const space = JSON.stringify(args.spaceName)
   const requested = JSON.stringify(args.pageLabel ?? null)
   const format = JSON.stringify(args.format)
   const quality = Math.min(90, Math.max(30, Math.floor(args.quality)))
-  return wrapToolScript(`    const task = await __gaiaSpaceByName(${space});
+  const scale = clampScale(args.scale ?? 1)
+  return wrapToolScript(`    ${CAPTURE_SCALE_JS.replace(/\n/g, '\n    ')}const task = await __gaiaSpaceByName(${space});
     const tabsBefore = await __gaiaTabs(task);
     const pageLabel = __gaiaTargetLabel(tabsBefore, ${requested});
     const page = task.page(pageLabel);
     // Default surface only: measured on ego lite 0.6.6.28, fromSurface:false yields a blank image.
-    const shot = await page.cdp('Page.captureScreenshot', { format: ${format}, quality: ${quality} }, { timeout: 8000 });
+    const params = await __gaiaCaptureParams(page, { format: ${format}, quality: ${quality} }, ${scale});
+    const shot = await page.cdp('Page.captureScreenshot', params, { timeout: 8000 });
     const data = shot && typeof shot.data === 'string' ? shot.data : '';
     if (!data) throw new Error('ego lite returned no screenshot data');
     let finalUrl = '';
@@ -336,13 +379,16 @@ export function buildPreviewWorkerScript(args: {
   pageLabel: string | null
   intervalMs: number
   quality: number
+  scale?: number | undefined
 }): string {
+  const scale = clampScale(args.scale ?? 1)
   return `const PORT = ${Math.floor(args.port)};
 const TOKEN = ${JSON.stringify(args.token)};
 const SPACE = ${JSON.stringify(args.spaceName)};
 const INIT_LABEL = ${JSON.stringify(args.pageLabel)};
 const INTERVAL = ${Math.max(80, Math.floor(args.intervalMs))};
 const QUALITY = ${Math.min(90, Math.max(30, Math.floor(args.quality)))};
+const SCALE = ${scale};
 const DEADLINE = Date.now() + 30 * 60 * 1000;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let stop = false;
@@ -364,6 +410,7 @@ async function post(payload) {
 let desiredLabel = INIT_LABEL;
 let desiredSpace = SPACE;
 
+${CAPTURE_SCALE_JS}
 async function main() {
   let lastOkAt = Date.now();
   let lastFrameSentAt = 0;
@@ -426,7 +473,8 @@ async function main() {
       const urlChanged = currentUrl !== lastUrl;
       lastUrl = currentUrl;
       if (urlChanged) lastData = '';
-      let shot = await pageHandle.cdp('Page.captureScreenshot', { format: 'jpeg', quality: QUALITY }, { timeout: 3000 });
+      const params = await __gaiaCaptureParams(pageHandle, { format: 'jpeg', quality: QUALITY }, SCALE);
+      let shot = await pageHandle.cdp('Page.captureScreenshot', params, { timeout: 3000 });
       const now = Date.now();
       let ctrl;
       if (shot && typeof shot.data === 'string' && (shot.data !== lastData || now - lastFrameSentAt > 1500)) {

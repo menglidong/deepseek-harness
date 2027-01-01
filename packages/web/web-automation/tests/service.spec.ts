@@ -65,6 +65,7 @@ function makeConfig(rootDir: string): ResolvedWebAutomationConfig {
     environments: [],
     frameQuality: 60,
     frameIntervalMs: 120,
+    frameScale: 2,
     idleStopMs: 90_000,
     maxActions: 50,
     maxOutputChars: 30_000,
