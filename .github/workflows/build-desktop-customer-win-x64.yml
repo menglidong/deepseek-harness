@@ -188,18 +188,13 @@ jobs:
           Write-Host '--- .env.windows (origins only, no secrets) ---'
           Get-Content 'apps/desktop/.env.windows'
 
-      - name: Apply packager skill selection
+      - name: Ensure retired packager skill is not embedded
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $skillDir = 'packages/preset/agent-preset/skills/dsh-packager'
-          if ($env:EMBED_PACKAGER -eq 'true') {
-            if (-not (Test-Path (Join-Path $skillDir 'SKILL.md'))) { throw 'packager skill missing from checkout' }
-            Write-Host 'packager skill embedded: yes'
-          } else {
-            if (Test-Path $skillDir) { Remove-Item -Recurse -Force $skillDir }
-            Write-Host 'packager skill embedded: no (removed from checkout before packaging)'
-          }
+          if (Test-Path $skillDir) { Remove-Item -Recurse -Force $skillDir }
+          Write-Host 'retired packager skill removed from checkout before packaging'
 
       - name: Package unsigned Windows installer
         id: package_unsigned
@@ -235,7 +230,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $unpacked = Join-Path $env:GITHUB_WORKSPACE 'apps\desktop\.desktop-build\targets\win-x64\unsigned-artifacts\win-unpacked'
           $bundle = Join-Path $env:RUNNER_TEMP 'customer-bundle.json'
-          pnpm exec tsx apps/desktop/scripts/verify-customer-artifacts.ts --unpacked $unpacked --bundle $bundle --key-id $env:KEY_ID --embed-packager $env:EMBED_PACKAGER
+          pnpm exec tsx apps/desktop/scripts/verify-customer-artifacts.ts --unpacked $unpacked --bundle $bundle --key-id $env:KEY_ID
           if ($LASTEXITCODE -ne 0) { throw 'customer artifact verification failed' }
 
       - name: Stage customer artifacts
@@ -271,7 +266,7 @@ jobs:
             payloadSha256 = $env:PAYLOAD_SHA256
             bundleSha256 = $env:BUNDLE_SHA256
             keyId = $env:KEY_ID
-            embedPackager = ($env:EMBED_PACKAGER -eq 'true')
+            embedPackager = $false
             enabledBundles = @(ConvertFrom-Json $env:ENABLED_BUNDLES_JSON)
             disabledHostRows = @(ConvertFrom-Json $env:DISABLED_HOST_ROWS_JSON)
             sourceCommit = $env:GITHUB_SHA

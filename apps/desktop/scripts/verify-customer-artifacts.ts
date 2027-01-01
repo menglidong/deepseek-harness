@@ -8,7 +8,7 @@
  * Usage (run from the repo root with tsx):
  *   pnpm exec tsx apps/desktop/scripts/verify-customer-artifacts.ts \
  *     --unpacked <win-unpacked dir> --bundle <customer-bundle.json> --key-id <id> \
- *     --embed-packager true|false [--modules <tenant.modules.json>]
+ *     [--embed-packager true|false] [--modules <tenant.modules.json>]
  */
 import { createHash } from 'node:crypto'
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
@@ -109,7 +109,8 @@ export interface VerifyCustomerArtifactsOptions {
   readonly unpackedDir: string
   readonly bundleText: string
   readonly keyId: string
-  readonly embedPackager: boolean
+  // Ignored: retired packager skill is never embedded; kept optional for caller compatibility.
+  readonly embedPackager?: boolean | undefined
   readonly modulesJson?: string | undefined
 }
 
@@ -153,11 +154,8 @@ export function verifyCustomerArtifacts(options: VerifyCustomerArtifactsOptions)
 
   const unpackedRoot = join(resources, 'app.asar.unpacked')
   const skillPresent = PACKAGER_SKILL_FILES.every(rel => asarEntryExists(asarPath, unpackedRoot, rel))
-  if (options.embedPackager && !skillPresent) {
-    throw new Error('packaged app.asar is missing the embedded packager skill but embed_packager=true')
-  }
-  if (!options.embedPackager && skillPresent) {
-    throw new Error('packaged app.asar still contains the packager skill but embed_packager=false')
+  if (skillPresent) {
+    throw new Error('packaged app.asar must not contain the retired packager skill')
   }
 
   const identity = brandIdentityFromProfile(parseTenantProfileFromBundleText(options.bundleText))
@@ -214,7 +212,7 @@ interface CliArgs {
   unpacked: string
   bundle: string
   keyId: string
-  embedPackager: boolean
+  embedPackager?: boolean | undefined
   modules?: string | undefined
 }
 
@@ -233,12 +231,11 @@ function parseCli(argv: readonly string[]): CliArgs {
   const bundle = values.bundle
   const keyId = values['key-id']
   const embedPackager = values['embed-packager']
-  const usage = 'usage: verify-customer-artifacts.ts --unpacked <dir> --bundle <file> --key-id <id> '
-    + '--embed-packager true|false [--modules <file>]'
-  if (unpacked === undefined || bundle === undefined || keyId === undefined || embedPackager === undefined) {
+  const usage = 'usage: verify-customer-artifacts.ts --unpacked <dir> --bundle <file> --key-id <id> [--modules <file>]'
+  if (unpacked === undefined || bundle === undefined || keyId === undefined) {
     throw new Error(usage)
   }
-  if (embedPackager !== 'true' && embedPackager !== 'false') {
+  if (embedPackager !== undefined && embedPackager !== 'true' && embedPackager !== 'false') {
     throw new Error('--embed-packager must be true or false')
   }
   return {
@@ -258,7 +255,6 @@ export function main(argv: readonly string[] = process.argv.slice(2)): VerifyCus
     unpackedDir: resolve(args.unpacked),
     bundleText: readFileSync(bundlePath, 'utf8'),
     keyId: args.keyId,
-    embedPackager: args.embedPackager,
     modulesJson: args.modules === undefined ? undefined : readFileSync(resolve(args.modules), 'utf8'),
   })
   console.log(JSON.stringify({

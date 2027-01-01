@@ -128,7 +128,7 @@ describe('customer build request verification', () => {
       updateChannel: 'stable',
       configHash: 'a'.repeat(64),
       keyId: 'acme-key',
-      embedPackager: true,
+      embedPackager: false,
       enabledBundles: ['@deepseek-ai/dsh-timeline'],
       disabledHostRows: ['remote-config', 'token-usage'],
     })
@@ -188,7 +188,8 @@ describe('customer build request verification', () => {
 
   it('validates request.json structure', () => {
     const request = makeRequest()
-    expect(parseCustomerBuildRequest(request)).toEqual(request)
+    expect(parseCustomerBuildRequest(request)).toEqual({ ...request, embedPackager: false })
+    expect(parseCustomerBuildRequest({ ...request, embedPackager: undefined })).toMatchObject({ embedPackager: false })
     expect(() => parseCustomerBuildRequest({ ...request, extra: 1 })).toThrow(/unsupported/u)
     expect(() => parseCustomerBuildRequest({ ...request, schemaVersion: 2 })).toThrow(/schemaVersion/u)
     expect(() => parseCustomerBuildRequest({ ...request, requestId: '../bad' })).toThrow(/requestId/u)
@@ -228,7 +229,7 @@ describe('customer build request verification', () => {
     expect(envText).toContain('PROFILE_DIR_NAME=acme-dsh\n')
     expect(envText).toContain('ARTIFACT_PREFIX=acme\n')
     expect(envText).toContain('CDN_HOST=dsh.acme.com\n')
-    expect(envText).toContain('EMBED_PACKAGER=true\n')
+    expect(envText).toContain('EMBED_PACKAGER=false\n')
     expect(envText).toContain('ENABLED_BUNDLES_JSON=["@deepseek-ai/dsh-timeline"]\n')
     expect(envText).toContain('DISABLED_HOST_ROWS_JSON=["remote-config","token-usage"]\n')
     expect(readFileSync(githubOutput, 'utf8')).toContain(`build_version=${productVersion}-acme.2\n`)

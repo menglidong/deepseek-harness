@@ -124,8 +124,8 @@ function makeUnpacked(options: {
 describe('verify packaged customer artifacts', () => {
   const bundleText = sampleBundle()
 
-  it('passes when profile bytes, key id, identity and embedded skill match', () => {
-    const unpacked = makeUnpacked({ bundleText, skillPresent: true })
+  it('passes when profile bytes, key id and identity match and retired skill is absent', () => {
+    const unpacked = makeUnpacked({ bundleText, skillPresent: false })
     const result = verifyCustomerArtifacts({
       unpackedDir: unpacked,
       bundleText,
@@ -133,7 +133,7 @@ describe('verify packaged customer artifacts', () => {
       embedPackager: true,
       modulesJson: JSON.stringify({ schemaVersion: 1, enabledBundles: ['a'], disabledHostRows: [], modules: [] }),
     })
-    expect(result.asarSkillPresent).toBe(true)
+    expect(result.asarSkillPresent).toBe(false)
     expect(result.bundleSha256).toBe(result.tenantProfileSha256)
     expect(result.publicKeyIds).toEqual(['acme-key'])
     expect(result.modulesEnabledBundles).toBe(1)
@@ -148,44 +148,44 @@ describe('verify packaged customer artifacts', () => {
   })
 
   it('passes when real packaged asar stores entry offsets as numeric strings', () => {
-    const unpacked = makeUnpacked({ bundleText, skillPresent: true, stringOffsets: true })
+    const unpacked = makeUnpacked({ bundleText, skillPresent: false, stringOffsets: true })
     const result = verifyCustomerArtifacts({
       unpackedDir: unpacked,
       bundleText,
       keyId: 'acme-key',
       embedPackager: true,
     })
-    expect(result.asarSkillPresent).toBe(true)
+    expect(result.asarSkillPresent).toBe(false)
     expect(result.appId).toBe('com.acme.harness')
   })
 
   it('fails when the packaged identity does not match the signed profile', () => {
-    const keepGaiaName = makeUnpacked({ bundleText, skillPresent: true, packageName: 'gaia-dsh-desktop' })
+    const keepGaiaName = makeUnpacked({ bundleText, skillPresent: false, packageName: 'gaia-dsh-desktop' })
     expect(() => verifyCustomerArtifacts({ unpackedDir: keepGaiaName, bundleText, keyId: 'acme-key', embedPackager: true }))
       .toThrow(/package name is "gaia-dsh-desktop"; expected acme-dsh-desktop/u)
-    const keepGaiaId = makeUnpacked({ bundleText, skillPresent: true, appId: 'com.gaia.dsh' })
+    const keepGaiaId = makeUnpacked({ bundleText, skillPresent: false, appId: 'com.gaia.dsh' })
     expect(() => verifyCustomerArtifacts({ unpackedDir: keepGaiaId, bundleText, keyId: 'acme-key', embedPackager: true }))
       .toThrow(/appId is "com\.gaia\.dsh"; expected com\.acme\.harness/u)
-    const wrongExecutable = makeUnpacked({ bundleText, skillPresent: true, executableName: 'gaia' })
+    const wrongExecutable = makeUnpacked({ bundleText, skillPresent: false, executableName: 'gaia' })
     expect(() => verifyCustomerArtifacts({ unpackedDir: wrongExecutable, bundleText, keyId: 'acme-key', embedPackager: true }))
       .toThrow(/packaged executable missing/u)
-    const sharedProfileDir = makeUnpacked({ bundleText, skillPresent: true, profileDirName: 'gaia-dsh' })
+    const sharedProfileDir = makeUnpacked({ bundleText, skillPresent: false, profileDirName: 'gaia-dsh' })
     expect(() => verifyCustomerArtifacts({ unpackedDir: sharedProfileDir, bundleText, keyId: 'acme-key', embedPackager: true }))
       .toThrow(/tenant profile dir is "gaia-dsh"; expected acme-dsh/u)
   })
 
-  it('fails when the skill presence contradicts embedPackager', () => {
+  it('fails whenever the retired packager skill is present in app.asar', () => {
     const withSkill = makeUnpacked({ bundleText, skillPresent: true })
     expect(() => verifyCustomerArtifacts({ unpackedDir: withSkill, bundleText, keyId: 'acme-key', embedPackager: false }))
-      .toThrow(/still contains the packager skill/u)
+      .toThrow(/must not contain the retired packager skill/u)
+    expect(() => verifyCustomerArtifacts({ unpackedDir: withSkill, bundleText, keyId: 'acme-key', embedPackager: true }))
+      .toThrow(/must not contain the retired packager skill/u)
     const withoutSkill = makeUnpacked({ bundleText, skillPresent: false })
-    expect(() => verifyCustomerArtifacts({ unpackedDir: withoutSkill, bundleText, keyId: 'acme-key', embedPackager: true }))
-      .toThrow(/missing the embedded packager skill/u)
-    expect(verifyCustomerArtifacts({ unpackedDir: withoutSkill, bundleText, keyId: 'acme-key', embedPackager: false }).asarSkillPresent).toBe(false)
+    expect(verifyCustomerArtifacts({ unpackedDir: withoutSkill, bundleText, keyId: 'acme-key' }).asarSkillPresent).toBe(false)
   })
 
   it('fails when profile bytes or key id do not match', () => {
-    const unpacked = makeUnpacked({ bundleText, skillPresent: true })
+    const unpacked = makeUnpacked({ bundleText, skillPresent: false })
     expect(() => verifyCustomerArtifacts({ unpackedDir: unpacked, bundleText: '{"tampered":true}', keyId: 'acme-key', embedPackager: true }))
       .toThrow(/does not match the request bundle/u)
     expect(() => verifyCustomerArtifacts({ unpackedDir: unpacked, bundleText, keyId: 'other-key', embedPackager: true }))
@@ -193,7 +193,7 @@ describe('verify packaged customer artifacts', () => {
   })
 
   it('rejects malformed modules json', () => {
-    const unpacked = makeUnpacked({ bundleText, skillPresent: true })
+    const unpacked = makeUnpacked({ bundleText, skillPresent: false })
     expect(() => verifyCustomerArtifacts({
       unpackedDir: unpacked, bundleText, keyId: 'acme-key', embedPackager: true, modulesJson: '{"schemaVersion":2}',
     })).toThrow(/tenant\.modules\.json payload is invalid/u)

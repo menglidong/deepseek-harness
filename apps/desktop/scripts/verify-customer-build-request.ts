@@ -79,7 +79,9 @@ export function parseCustomerBuildRequest(value: unknown): CustomerBuildRequest 
   const buildVersion = requireString(root.buildVersion, 'buildVersion')
   if (!BUILD_VERSION_RE.test(buildVersion)) throw new Error('customer request: buildVersion is invalid')
   const dshVersion = requireString(root.dshVersion, 'dshVersion')
-  if (typeof root.embedPackager !== 'boolean') throw new Error('customer request: embedPackager must be a boolean')
+  // Retired packager skill: legacy request.json files may still carry a boolean embedPackager;
+  // accept it for replay compatibility but never embed the skill again.
+  if (root.embedPackager !== undefined && typeof root.embedPackager !== 'boolean') throw new Error('customer request: embedPackager must be a boolean')
   const keyId = requireString(root.keyId, 'keyId')
   if (!KEY_ID_RE.test(keyId)) throw new Error('customer request: keyId is invalid')
   const keysRoot = record(root.publicKeys, 'publicKeys')
@@ -101,7 +103,7 @@ export function parseCustomerBuildRequest(value: unknown): CustomerBuildRequest 
     projectKey,
     buildVersion,
     dshVersion,
-    embedPackager: root.embedPackager,
+    embedPackager: false,
     keyId,
     publicKeys,
     configHash,
@@ -201,7 +203,7 @@ export function evaluateCustomerBuildRequest(request: CustomerBuildRequest, prod
     payloadSha256: verified.sha256,
     bundleSha256: sha256Text(request.bundleJson),
     keyId: request.keyId,
-    embedPackager: request.embedPackager,
+    embedPackager: false,
     publicKeysJson: JSON.stringify(request.publicKeys),
     enabledBundles: modules?.enabledBundles ?? [],
     disabledHostRows: modules?.disabledHostRows ?? [],
@@ -312,15 +314,6 @@ export function main(argv: readonly string[] = process.argv.slice(2)): CustomerB
   const request = parseCustomerBuildRequest(parsed)
   const productVersion = readProductVersion(args.repoRoot)
   const outputs = evaluateCustomerBuildRequest(request, productVersion)
-
-  if (!args.skipSkillCheck) {
-    const skillDir = join(args.repoRoot, 'packages', 'preset', 'agent-preset', 'skills', 'dsh-packager')
-    for (const rel of ['SKILL.md', 'scripts/dsh-packager/bin/dsh-packager.mjs']) {
-      if (!existsSync(join(skillDir, rel))) {
-        throw new Error(`customer request: packager skill file missing from checkout: ${join(skillDir, rel)}`)
-      }
-    }
-  }
 
   if (args.bundleOut !== undefined) writeFileSync(resolve(args.bundleOut), request.bundleJson, 'utf8')
   const envLines = toEnvLines(outputs)
